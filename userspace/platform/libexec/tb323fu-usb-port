@@ -15,7 +15,7 @@
 # state is logged first so the cause can be traced.
 role=/sys/class/usb_role/a600000.usb-role-switch/role
 chip=$(gpiodetect 2>/dev/null | awk '/\[f100000\.pinctrl\]/ {print $1; exit}')
-[ -n "$chip" ] || exit 0
+[ -n "$chip" ] || { logger -t tb323fu-usb-port "no f100000.pinctrl gpiochip (gpiodetect missing?): USB-C routing skipped"; exit 0; }
 if [ -e /sys/class/typec/port0-partner ] || [ ! -e /sys/class/typec/port1-partner ]; then
 	gpioset -c "$chip" -t0 30=0
 	# port0 empty too: back to the default role, ready for a PC

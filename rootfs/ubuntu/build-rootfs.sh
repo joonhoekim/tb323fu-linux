@@ -119,7 +119,7 @@ ch $NICE apt-get -y -q dist-upgrade
 # 3. packages
 base="linux-firmware- systemd-resolved network-manager openssh-server sudo bluez pipewire \
 	pipewire-pulse wireplumber alsa-ucm-conf alsa-utils iio-sensor-proxy dbus-user-session \
-	polkitd rmtfs tqftpserv qrtr-tools rfkill locales tzdata vim-tiny less \
+	polkitd rmtfs tqftpserv qrtr-tools rfkill gpiod locales tzdata vim-tiny less \
 	wpasupplicant wireless-regdb swh-plugins libcamera-ipa libspa-0.2-libcamera"
 case $DESKTOP in
 gnome) desk="gdm3 gnome-shell gnome-session gnome-control-center gnome-terminal nautilus \

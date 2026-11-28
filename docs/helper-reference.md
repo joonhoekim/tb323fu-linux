@@ -286,7 +286,7 @@ Recipes (in `packaging/`, plus `flake.nix` at the repository root). All build th
 | Arch Linux ARM | `packaging/arch/PKGBUILD` (split package, aarch64) | untested: syntax only (`bash -n`) |
 | NixOS | `flake.nix` → `packaging/nix/*.nix`, modules `nixosModules.default` (`services.tb323fu`) and `nixosModules.rootfs` ([`rootfs/nixos`](../rootfs/nixos/configuration.nix)) | verified: built on the device (aarch64) and installed with `rootfs/nixos/build-rootfs.sh`; boots to GNOME with the helper ([distros.md](distros.md)) |
 
-- Debian: `tb323fu-helper` `Depends: dbus, polkitd | policykit-1, systemd`, enables `tb323fu-helperd`; `tb323fu-platform` `Depends: systemd, udev, bluez`, `Recommends:` PipeWire/WirePlumber, alsa-ucm-conf, iio-sensor-proxy, hexagonrpcd, qrtr-tools, rmtfs, tqftpserv; its postinst enables the platform units and masks `bootmac-bluetooth` when present. `/etc/tb323fu/*` are conffiles.
+- Debian: `tb323fu-helper` `Depends: dbus, polkitd | policykit-1, systemd`, enables `tb323fu-helperd`; `tb323fu-platform` `Depends: systemd, udev, bluez, gpiod`, `Recommends:` PipeWire/WirePlumber, alsa-ucm-conf, iio-sensor-proxy, hexagonrpcd, qrtr-tools, rmtfs, tqftpserv; its postinst enables the platform units and masks `bootmac-bluetooth` when present. `/etc/tb323fu/*` are conffiles.
 - Arch installs the daemon under `/usr/lib/tb323fu/` (Arch has no libexec); `.install` files print the enable commands.
 - NixOS: see the module details below.
 - `back-to-android` ships with the platform package (`/usr/sbin`); the helper looks it up in `PATH` first, then `/usr/local/sbin`, `/usr/sbin`, `/usr/libexec/tb323fu`. The Android image hash is read from `/etc/tb323fu/android-boot.sha256` (older `/etc/android-boot.sha256` as fallback).
