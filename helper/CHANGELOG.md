@@ -13,6 +13,9 @@ Platform files:
 - **NixOS: sensors keep working after a restart of the proxy.** The module builds iio-sensor-proxy with the patch the
   Debian and Ubuntu roots already use: a client that claimed a sensor while the proxy was starting (auto-rotation
   after every resume, now that the sleep hook runs) got its first value and then no updates.
+- **NixOS: USB port switching works.** `tb323fu-usb-port` (bottom/side port routing, and the boot-time recovery when
+  the USB gadget stays "not attached" with a PC connected) needs `gpiodetect`/`gpioset`; libgpiod was not on the
+  module's tool PATH, so on NixOS the service and the udev rule exited without doing anything.
 
 ## 0.4.10 — 2026-11-22
 

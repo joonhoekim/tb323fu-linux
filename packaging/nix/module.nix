@@ -14,7 +14,7 @@ let
   settings = pk.tb323fu-settings;
   extension = pk.tb323fu-helper-gnome;
   # tools the platform scripts and the helper call through PATH
-  toolPath = with pkgs; [ coreutils gnugrep gnused gawk findutils util-linux procps kmod bluez alsa-utils systemd gzip busybox ];
+  toolPath = with pkgs; [ coreutils gnugrep gnused gawk findutils util-linux procps kmod bluez alsa-utils systemd gzip busybox libgpiod ];
   # the [Install] sections of packaged units are ignored by NixOS: the same targets here
   platformUnits = {
     tb323fu-gen-ids = "sysinit.target";
