@@ -1,0 +1,52 @@
+From 45b50e9673d36ba949bb969c9c72444ff2020ff5 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Sun, 29 Nov 2026 20:15:11 +0900
+Subject: [PATCH] arm64: dts: qcom: kaanapali: raise the GPU DDR votes at
+ 826-1000 MHz
+
+The GMU votes a fixed DDR bandwidth for each GPU OPP. The 826, 902 and
+1000 MHz levels vote 12.4 GB/s, which limits memory-bound games at the
+clocks the GPU settles at under sustained load. The downstream KGSL table
+lets these levels scale the bus up to 16.5 GB/s (826, 902 MHz) and
+18.7 GB/s (1000 MHz); mainline has no GPU bus scaling, so vote those
+values.
+
+Signed-off-by: Joonhoe Kim <26rote@gmail.com>
+---
+ arch/arm64/boot/dts/qcom/kaanapali.dtsi | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/kaanapali.dtsi b/arch/arm64/boot/dts/qcom/kaanapali.dtsi
+index 7965168f43c2..2b408e101e81 100644
+--- a/arch/arm64/boot/dts/qcom/kaanapali.dtsi
++++ b/arch/arm64/boot/dts/qcom/kaanapali.dtsi
+@@ -2983,7 +2983,7 @@ opp-726000000 {
+ 				opp-826000000 {
+ 					opp-hz = /bits/ 64 <826000000>;
+ 					opp-level = <RPMH_REGULATOR_LEVEL_SVS_L2>;
+-					opp-peak-kBps = <12449218>;
++					opp-peak-kBps = <16500000>;
+ 					opp-supported-hw = <0x0f>;
+ 					qcom,opp-acd-level = <0xa82c5ffd>;
+ 				};
+@@ -2991,7 +2991,7 @@ opp-826000000 {
+ 				opp-902000000 {
+ 					opp-hz = /bits/ 64 <902000000>;
+ 					opp-level = <RPMH_REGULATOR_LEVEL_NOM>;
+-					opp-peak-kBps = <12449218>;
++					opp-peak-kBps = <16500000>;
+ 					opp-supported-hw = <0x0f>;
+ 					qcom,opp-acd-level = <0xa82b5ffd>;
+ 				};
+@@ -2999,7 +2999,7 @@ opp-902000000 {
+ 				opp-1000000000 {
+ 					opp-hz = /bits/ 64 <1000000000>;
+ 					opp-level = <RPMH_REGULATOR_LEVEL_TURBO>;
+-					opp-peak-kBps = <12449218>;
++					opp-peak-kBps = <18671875>;
+ 					opp-supported-hw = <0x0f>;
+ 					qcom,opp-acd-level = <0x882a5ffd>;
+ 				};
+-- 
+2.53.0
+
