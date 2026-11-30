@@ -239,6 +239,7 @@ column names the source; see that tree's history for the individual authors.
 | `0226` | arm64: dts: qcom: baldur: describe the microSD slot's BH201 retimer | li-yiyang | contributed in [#66](https://github.com/joonhoekim/tb323fu-linux/pull/66), reworked by Joonhoe Kim | local | `0ee3ec4237813a9c` |
 | `0227` | arm64: dts: qcom: kaanapali: raise the GPU DDR votes at 826-1000 MHz | Joonhoe Kim | this project (Heaven sustained 33.5 → 37.5 fps at 902 MHz, +4 % power) | local | `7f959f724eefd3ae` |
 | `0228` | soc: qcom: pmic_glink_altmode: Report HPD low when leaving DP alt mode | Joonhoe Kim | this project | sent upstream 2026-11-30 ([lore](https://lore.kernel.org/all/20261129232915.468-1-26rote@gmail.com/)) | `ff27b9985bca81b5` |
+| `0229` | drm/msm/dpu: flush a shared CTL once per kickoff | li-yiyang | contributed in [#71](https://github.com/joonhoekim/tb323fu-linux/pull/71) | local | `d7f25722c65fbc77` |
 
 [^0019-ours]: Replaces this project's own [0019](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t63/kernel/patches/0019-arm64-dts-qcom-kaanapali-add-the-second-DSI-controll.patch) (up to `kernel-t63`), which added the same two nodes but did not feed the PHY clocks to the display clock controller.
 [^0038-ours]: 0217-0222 replace this project's own [0038](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t63/kernel/patches/0038-Input-aw86927-accept-the-AW86937.patch) (up to `kernel-t63`), which only accepted the AW86937 chip ID and drove it like the AW86938.

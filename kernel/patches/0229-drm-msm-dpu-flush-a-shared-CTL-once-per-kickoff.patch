@@ -1,0 +1,69 @@
+From 7b6473c7fd5f4149d38e3eb8ca2badf309fb6410 Mon Sep 17 00:00:00 2001
+From: li-yiyang <yiyang.li.11pro@outlook.com>
+Date: Tue, 1 Dec 2026 00:23:56 +0800
+Subject: [PATCH] drm/msm/dpu: flush a shared CTL once per kickoff
+
+DPU 5.0 and later drive a whole display from a single CTL, so both
+physical encoders of a bonded DSI pair point at the same CTL.  The
+kickoff loop still calls _dpu_encoder_trigger_flush() once per physical
+encoder, so every commit writes CTL_FLUSH and CTL_DSC_FLUSH twice, 94 us
+apart.
+
+The second write lands while the first flush is still in flight.  With
+DSC enabled this occasionally loses the DSC flush handshake: the CTL
+consumes CTL_DSC_FLUSH but CTL_FLUSH.DSC never clears, and it only
+clears when the next kickoff writes CTL_DSC_FLUSH again.  The commit
+that hits it waits the whole commit timeout (50 ms, or 100 ms while idle
+refresh is active), and the next commit, which starts by waiting for the
+previous flush, waits another one, so the display stalls for about
+200 ms.
+
+Flush each CTL once per kickoff: skip a physical encoder whose CTL has
+already been flushed in this kickoff.  The pending mask lives in the
+CTL, so the first flush already carries every bit of the commit.
+
+On a Lenovo Y700 (TB323FU, Kaanapali, DPU 13, two bonded DSI links with
+DSC 1.2 at 10 bpc), a 164 fps test pattern plus twelve busy loops on
+eight CPUs made the unpatched kernel report six "vblank timeout:
+400000" within 65 s; with this patch it reported none in 374 s (about
+37000 commits).
+
+Signed-off-by: li-yiyang <yiyang.li.11pro@outlook.com>
+---
+ drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+index d3faad908..c97cb179c 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+@@ -1830,7 +1830,7 @@ static void dpu_encoder_helper_hw_reset(struct dpu_encoder_phys *phys_enc)
+  */
+ static void _dpu_encoder_kickoff_phys(struct dpu_encoder_virt *dpu_enc)
+ {
+-	struct dpu_hw_ctl *ctl;
++	struct dpu_hw_ctl *ctl, *flushed_ctl = NULL;
+ 	uint32_t i, pending_flush;
+ 	unsigned long lock_flags;
+ 
+@@ -1856,6 +1856,17 @@ static void _dpu_encoder_kickoff_phys(struct dpu_encoder_virt *dpu_enc)
+ 		if (phys->split_role != ENC_ROLE_SLAVE)
+ 			set_bit(i, dpu_enc->frame_busy_mask);
+ 
++		/*
++		 * Both phys encoders of a bonded link can drive the same CTL.
++		 * The pending mask lives in the CTL, so the first flush already
++		 * carries this one: writing CTL_FLUSH and CTL_DSC_FLUSH again
++		 * while the first flush is still in flight can drop the DSC
++		 * flush handshake.
++		 */
++		if (ctl == flushed_ctl)
++			continue;
++		flushed_ctl = ctl;
++
+ 		if (!phys->ops.needs_single_flush ||
+ 				!phys->ops.needs_single_flush(phys))
+ 			_dpu_encoder_trigger_flush(&dpu_enc->base, phys, 0x0);
+-- 
+2.53.0
+
