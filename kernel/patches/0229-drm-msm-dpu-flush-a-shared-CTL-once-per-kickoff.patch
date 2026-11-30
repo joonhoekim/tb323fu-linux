@@ -1,0 +1,58 @@
+From c6ef2990f54368375bbebd9720196ece90d9d233 Mon Sep 17 00:00:00 2001
+From: li-yiyang <yiyang.li.11pro@outlook.com>
+Date: Tue, 1 Dec 2026 00:23:56 +0800
+Subject: [PATCH] drm/msm/dpu: flush a shared CTL once per kickoff
+
+When has_legacy_ctls is false (core_major_ver >= 5),
+_dpu_rm_reserve_ctls() reserves a single CTL for a display, so both
+physical encoders of a bonded dual-DSI link drive the same one.  The
+kickoff loop still flushes once per enabled physical encoder, which
+writes CTL_FLUSH and CTL_DSC_FLUSH twice per kickoff, tens of
+microseconds apart.
+
+With DSC, the second CTL_FLUSH sometimes does not clear: CTL_FLUSH.DSC
+stays set, and only a later CTL_DSC_FLUSH write clears it.  That commit
+waits out its whole timeout, and the next one, which starts by waiting
+for the previous flush, waits another, so the display stalls for about
+200 ms.
+
+Flush each CTL once per kickoff.  The pending flush mask lives in the
+CTL, so the first flush already carries every physical encoder that
+shares it.  The skipped encoder still increments its pending kickoff
+count, which command mode waits on.
+
+Signed-off-by: li-yiyang <yiyang.li.11pro@outlook.com>
+---
+ drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+index d3faad908..a8881bc05 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+@@ -1830,7 +1830,7 @@ static void dpu_encoder_helper_hw_reset(struct dpu_encoder_phys *phys_enc)
+  */
+ static void _dpu_encoder_kickoff_phys(struct dpu_encoder_virt *dpu_enc)
+ {
+-	struct dpu_hw_ctl *ctl;
++	struct dpu_hw_ctl *ctl, *flushed_ctl = NULL;
+ 	uint32_t i, pending_flush;
+ 	unsigned long lock_flags;
+ 
+@@ -1856,6 +1856,13 @@ static void _dpu_encoder_kickoff_phys(struct dpu_encoder_virt *dpu_enc)
+ 		if (phys->split_role != ENC_ROLE_SLAVE)
+ 			set_bit(i, dpu_enc->frame_busy_mask);
+ 
++		/* command mode's wait is on the kickoff count */
++		if (ctl == flushed_ctl) {
++			dpu_encoder_phys_inc_pending(phys);
++			continue;
++		}
++		flushed_ctl = ctl;
++
+ 		if (!phys->ops.needs_single_flush ||
+ 				!phys->ops.needs_single_flush(phys))
+ 			_dpu_encoder_trigger_flush(&dpu_enc->base, phys, 0x0);
+-- 
+2.53.0
+
