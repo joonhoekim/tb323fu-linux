@@ -15,7 +15,7 @@ Treat a firmware update as **one-way**: verified boot can refuse an image whose 
 |---|---|---|---|---|
 | 18.0.10.084 | ROW (12 GB) | boots to the desktop (SteamOS) | matches | [#54](https://github.com/joonhoekim/tb323fu-linux/issues/54) |
 | 18.0.12.104 | ROW | works (the development tablet) | matches ([map](../firmware/memory-map-zui-18.0.12.104.txt)) | — |
-| 18.0.12.187 | ROW | hangs early in boot | not checked yet | [#9](https://github.com/joonhoekim/tb323fu-linux/issues/9) |
+| 18.0.12.187 | ROW | hangs early in boot (t47, t64) | matches; identical to 18.0.12.104, so the hang has another cause | [#9](https://github.com/joonhoekim/tb323fu-linux/issues/9) |
 | ZUXOS 2.0.10.026 | PRC (24 GB) | boots to the desktop (Arch Linux ARM); DSPs, audio, suspend and the switch to Android work[^zuxos-test] | matches; only `/memory` differs, as expected with 24 GB | [#52](https://github.com/joonhoekim/tb323fu-linux/issues/52) |
 | ZUXOS 2.0.12.088 | PRC (16 GB) | not tried | matches; identical to 18.0.12.104, `/memory` included | [#65](https://github.com/joonhoekim/tb323fu-linux/issues/65) |
 
@@ -60,8 +60,9 @@ can leave the two descriptions disagreeing:
 - a region the kernel reserves at the **old** address no longer matches the firmware: a DSP loads into the wrong
   place or fails to start.
 
-This is the leading guess for #9, not a confirmed cause. A firmware also changes the bootloader and the always-on and
-security processors' firmware, which the check below does not see.
+This was the first guess for #9, but the memory map of 18.0.12.187 turned out identical to that of 18.0.12.104, so
+the hang there has another cause. A firmware also changes the bootloader and the always-on and security processors'
+firmware, which the check below does not see.
 
 ## How the memory map matches on 18.0.12.104
 
