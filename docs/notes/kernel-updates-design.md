@@ -188,7 +188,7 @@ Implemented as designed in 2.2–2.5; the details that were left open or came ou
   headroom 64 MB raw, 81 MB gzip.
 - **Device checks** (t28 = development tree + shared modules, rc2 = public release build): M1 Debian, M2 Ubuntu, Arch,
   Fedora, NixOS (old generation and stub generation), baldur-root-sd; M3 Android round trip (`back-to-android` →
-  Switch to Linux → the same image). On 2026-10-02 every root mounted the shared modules on the development tablet.
+  Switch to Linux → the same image). On 2026-10-02 every root mounted the shared modules on the maintainer's tablet.
 
 ## 3. Update flow through the helper
 
@@ -361,7 +361,7 @@ was left open or came out differently:
   The **daily check runs in the daemon** (once a day, five minutes after boot at the earliest, `kernel.auto_check`)
   instead of a separate timer; it checks only, so there is no metered-connection test (a download is always asked
   for). Download progress comes from the size of the partial file.
-- **Install**: the repack is a Rust port of `boot-repack-kernel.py` (`bootimg.rs`); on the development tablet's real
+- **Install**: the repack is a Rust port of `boot-repack-kernel.py` (`bootimg.rs`); on the maintainer's tablet, on a real
   stock image with the rc2 Image, raw and gzip, it gives the Python tool's image byte for byte
   (`cargo test -- --ignored real_images`). The running kernel is "in boot_a" when the kernel in `boot_a` carries the
   exact `/proc/version` line; then `boot_a` becomes `linux-good.img` (unless it already is). Otherwise (a pending

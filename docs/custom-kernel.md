@@ -114,4 +114,4 @@ sudo tb323fu-ctl reload && tb323fu-ctl kernel update
 `file:///srv/api` works as `api_url` too, with `--base file:///srv/api`; the download unit then needs to read that
 directory. Set `api_url` back to `https://api.github.com` afterwards.
 
-[^why-nmi]: Seen on the development tablet: a test kernel with pseudo-NMI enabled hung before its initramfs on every start.
+[^why-nmi]: Seen on the maintainer's tablet: a test kernel with pseudo-NMI enabled hung before its initramfs on every start.

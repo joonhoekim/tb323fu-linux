@@ -142,9 +142,9 @@ The bootloader on this tablet cannot be made to pass our device tree or command 
 
   </details>
 
-## The kernel on the development tablet
+## The kernel on the maintainer's tablet
 
-The development tablet runs the release kernels. Test builds for an investigation add changes that are not part of the
+The maintainer's tablet runs the release kernels. Test builds for an investigation add changes that are not part of the
 series (for example an idle-state flight recorder, experimental panel modes, modem device tree nodes); they are not
 released.
 

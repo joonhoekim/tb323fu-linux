@@ -262,7 +262,7 @@ different kernel in `boot` keeps root as long as it has the same KMI.
   adb shell su -c id                            # uid=0(root)
   ```
 
-- **Disable the OTA apps.** On this unit:
+- **Disable the OTA apps.** On the maintainer's tablet:
 
   ```sh
   adb shell pm disable-user --user 0 com.lenovo.ota

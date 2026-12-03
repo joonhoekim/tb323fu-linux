@@ -469,7 +469,7 @@ state root, normally `baldur-root`; volume up = next, 5 s idle = boot). See [hel
 Removing Linux and going back to the stock tablet, including a root on the internal storage:
 [After installing → Removing Linux](after-install.md#removing-linux).
 
-[^verified-runs]: Steps 1–7 in the form the guided script runs them were run on 2026-10-04 and 2026-10-29 ([Installing from Windows](install-windows.md)). The other steps were done on the development tablet. This page was reconstructed from its development records.
+[^verified-runs]: Steps 1–7 in the form the guided script runs them were run on 2026-10-04 and 2026-10-29 ([Installing from Windows](install-windows.md)). The other steps were done on the maintainer's tablet. This page was reconstructed from its development records.
 [^verified-rootfs]: On the tablet itself and on x86-64 PCs through qemu.
 [^stale-hash]: If the Android boot image ever changes (an OTA, a different Android kernel), `boot_b` and the recorded hash are stale. The Linux tools then refuse to write (safe, but there is no way back from Linux) until you redo `prepare-boot-b` and `install` in Android and update the hash on the Linux side. `back-to-android`, the emergency key service and the helper all read the hash from `/etc/tb323fu/android-boot.sha256`.
 [^boot-image]: The header, the GKI boot signature and the vbmeta blob with its AVB footer are copied from the stock image. The kernel carries its own device tree, command line and initramfs.
@@ -477,5 +477,5 @@ Removing Linux and going back to the stock tablet, including a root on the inter
 [^storage-speed]: 2.3 GB/s write and 3.4 GB/s read, against 85 MB/s on the development card.
 [^layout-8]: The layout used: `userdata` cut to 128 GiB, a ~322 GiB `baldur-root` behind it.
 [^multiboot-modules]: The initramfs mounts the boot image's modules on `/lib/modules/<release>` of whichever root it starts, so a new kernel needs nothing installed in any root (NixOS holds a kernel stub). A root that opts out with `own` in `/etc/tb323fu/modules` needs its own copy of the modules of every kernel it boots.
-[^steps-8]: The development tablet's layout was made this way; the commands below were written down afterwards and were not run again as written, because that wipes Android's data.
+[^steps-8]: The layout on the maintainer's tablet was made this way; the commands below were written down afterwards and were not run again as written, because that wipes Android's data.
 [^built-3b]: Followed as written on Ubuntu 26.04 (x86-64, WSL2) by someone new to it; the kernel it built started on the tablet through `tb323fu-ctl kernel install-local` with all modules, and `tb323fu-check` passed.

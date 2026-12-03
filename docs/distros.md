@@ -131,7 +131,7 @@ sudo nixos-rebuild switch --flake ~/nixos-config#tb323fu-nixos
 - **SteamOS (port release v1.3-8elite-beta2):** Steam's power menu has no Switch to Desktop, and
   `steamosctl switch-to-desktop-mode` brings Gaming Mode back: SDDM logs in again without taking the temporary
   Plasma session the manager writes. The older release (v1.3-odin3-beta1, withdrawn) switched both ways on the
-  development tablet.
+  maintainer's tablet.
 - **SteamOS, touch in games that only take a mouse:** the port's session starts gamescope with
   `--default-touch-mode 4` (passthrough), so a game under Proton shows a cursor that follows the finger but gets no
   click. Setting `STEAM_TOUCH_CLICK_MODE` to 1 on the root window makes taps click, but touch in Steam's own interface

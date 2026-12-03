@@ -175,7 +175,7 @@ Sources: Lenovo PSREF "Legion Tab (8.8", 5)" and datasheet, Qualcomm Snapdragon 
 [^why-164]: 164 Hz uses the 120 Hz horizontal timing; screen and touch fine, no underruns. The vendor's 165 Hz timing has too short a horizontal blanking and underruns every frame, so it is not offered.
 [^why-144]: The 164 Hz horizontal timing with a longer vertical front porch; screen and touch fine, no underruns. The vendor timing underruns.
 [^hbm]: Android's HBM sets the backlight chip's LED current to 28.0 mA (register 0x02 = 0x2e), the value Linux keeps all the time.
-[^pen]: Seen by a user on their tablet (issue #16, kernels t54–t56): pressure with 4096 levels (patches 0143, 0146), tracking in all corners, mapped to the built-in display (0144). Not re-checked on the development tablet, which has no pen.
+[^pen]: Seen by a user on their tablet (issue #16, kernels t54–t56): pressure with 4096 levels (patches 0143, 0146), tracking in all corners, mapped to the built-in display (0144). Not re-checked on the maintainer's tablet, which has no pen.
 [^wifi]: A receive stall under sustained heavy traffic is fixed by this project's ath12k patch; 30-minute soaks on 2.4 and 5 GHz were clean.
 [^suspend]: 9 of 9 RTC cycles, then 15 more with storage checked after patch 0128; with a USB-C monitor connected, 5 power-key resumes.
 [^cluster]: With the state allowed the tablet reset twice in 78 minutes of idle, with no error message; refused, 3 hours of idle passed without one, at the same display-off power (658 / 659 / 621 mW allowed / refused / allowed). s2idle still uses the state because the system sleep state needs it.
