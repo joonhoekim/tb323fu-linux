@@ -1,8 +1,9 @@
 # Updating Android firmware
 
-The kernel is tested on **ZUI 18.0.12.104**; other versions are in the [table below](#firmware-versions). Nothing in
-this project stops you from updating, and you can check a new firmware before you start Linux on it: a script compares
-its memory map with the kernel's in a minute, from Android ([Checking a new firmware](#checking-a-new-firmware)).
+The kernel is tested on **ZUI 18.0.12.104** and works on **18.0.12.187** from `kernel-t70` (tested by users); other
+versions are in the [table below](#firmware-versions). Nothing in this project stops you from updating, and you can
+check a new firmware before you start Linux on it: a script compares its memory map with the kernel's in a minute,
+from Android ([Checking a new firmware](#checking-a-new-firmware)).
 
 **On a version not in the table, please run the check and send the result as an issue ([how](#tell-us))**, even if
 you do not start Linux on it. Each report fills a row for the next person.
@@ -14,10 +15,11 @@ Treat a firmware update as **one-way**: verified boot can refuse an image whose 
 | Firmware | Region | Linux | Memory map | Report |
 |---|---|---|---|---|
 | 18.0.10.084 | ROW (12 GB) | boots to the desktop (SteamOS) | matches | [#54](https://github.com/joonhoekim/tb323fu-linux/issues/54) |
-| 18.0.12.104 | ROW | works (the development tablet) | matches ([map](../firmware/memory-map-zui-18.0.12.104.txt)) | — |
-| 18.0.12.187 | ROW | hangs early in boot (t47, t64) | matches; identical to 18.0.12.104, so the hang has another cause | [#9](https://github.com/joonhoekim/tb323fu-linux/issues/9) |
+| 18.0.12.104 | ROW | works (the maintainer's tablet) | matches ([map](../firmware/memory-map-zui-18.0.12.104.txt)) | — |
+| 18.0.12.187 | ROW | boots (Fedora) from `kernel-t70`; older kernels hang early in boot | matches; identical to 18.0.12.104 | [#9](https://github.com/joonhoekim/tb323fu-linux/issues/9) |
+| ZUXOS 2.0.12.043 | PRC (16 GB) | boots (Ubuntu 26.04) from `kernel-t70`; older kernels hang early in boot | matches; identical to 18.0.12.104 | [#9](https://github.com/joonhoekim/tb323fu-linux/issues/9) |
 | ZUXOS 2.0.10.026 | PRC (24 GB) | boots to the desktop (Arch Linux ARM); DSPs, audio, suspend and the switch to Android work[^zuxos-test] | matches; only `/memory` differs, as expected with 24 GB | [#52](https://github.com/joonhoekim/tb323fu-linux/issues/52) |
-| ZUXOS 2.0.12.088 | PRC (16 GB) | not tried | matches; identical to 18.0.12.104, `/memory` included | [#65](https://github.com/joonhoekim/tb323fu-linux/issues/65) |
+| ZUXOS 2.0.12.088 | PRC (16 GB) | not tried; use `kernel-t70` or later, as 2.0.12.043 needs it | matches; identical to 18.0.12.104, `/memory` included | [#65](https://github.com/joonhoekim/tb323fu-linux/issues/65) |
 
 Every other version is untested. All reports:
 [issues labelled `firmware`](https://github.com/joonhoekim/tb323fu-linux/issues?q=is%3Aissue+label%3Afirmware).
@@ -37,7 +39,7 @@ Every other version is untested. All reports:
 1. Restore the stock `boot_a` and unroot ([Undoing the root](recovery.md#undoing-the-root)).
 2. Enable the OTA apps and update; disable them again.
 3. Root again (LTBox then writes only `init_boot`).
-4. Install again, every step: with the guided installer (it warns about the firmware and asks whether to go on; on a
+4. Install again, every step: with the guided installer (it warns about a firmware it does not know and asks whether to go on; on a
    PC where it ran before, start with an empty `~/tb323fu-install`, or finished steps are skipped) or by hand from
    [step 1](install-manual.md#1-extract-the-firmware). The firmware files Linux loads, the Linux boot image and the
    hash of Android's boot image must all come from the new firmware, and the root on the card is built again. To
@@ -60,9 +62,10 @@ can leave the two descriptions disagreeing:
 - a region the kernel reserves at the **old** address no longer matches the firmware: a DSP loads into the wrong
   place or fails to start.
 
-This was the first guess for #9, but the memory map of 18.0.12.187 turned out identical to that of 18.0.12.104, so
-the hang there has another cause. A firmware also changes the bootloader and the always-on and security processors'
-firmware, which the check below does not see.
+A firmware also changes the bootloader and the always-on and security processors' firmware, which the check below
+does not see. Such a change broke 18.0.12.187 and ZUXOS 2.0.12.043 ([#9](https://github.com/joonhoekim/tb323fu-linux/issues/9)):
+their memory maps match 18.0.12.104, but reading the ID registers of one debug block (the DCC TPDM) hangs the bus
+there, so older kernels stopped early in boot. From `kernel-t70` the kernel no longer reads them (patch 0230).
 
 ## How the memory map matches on 18.0.12.104
 

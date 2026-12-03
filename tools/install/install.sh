@@ -64,7 +64,7 @@
 #                              (e.g. mmcblk1:1001390080); ERASE alone is not enough
 #   USER_PASSWORD=             the password of your user on the tablet, or
 #   USER_PASSWORD_FILE=        a file whose first line is that password (also used with questions)
-#   ALLOW_UNTESTED_FIRMWARE=yes  go on although Android is not ZUI 18.0.12.104
+#   ALLOW_UNTESTED_FIRMWARE=yes  go on although Android is not ZUI 18.0.12.104 or 18.0.12.187
 #   REPARTITION_CARD=yes       sdcard step named explicitly: partition a card that already has one
 # A plain password in the environment can end up in your shell history; the file avoids that.
 set -uo pipefail
@@ -456,13 +456,9 @@ EOF
 	fw=$(adb_ shell getprop ro.build.display.id)
 	say "  firmware $fw"
 	case $fw in
-	*_ZUI_18.0.12.104_*) ;;
-	*_ZUI_18.0.12.187_*)
-		warn "the kernel hangs during boot on this firmware (https://github.com/joonhoekim/tb323fu-linux/issues/9)"
-		say "  what to check and try: docs/firmware-updates.md"
-		yesno "Install anyway?" ALLOW_UNTESTED_FIRMWARE || return 1 ;;
+	*_ZUI_18.0.12.104_* | *_ZUI_18.0.12.187_*) ;;
 	*)
-		warn "the kernel is tested on ZUI 18.0.12.104; this firmware is untested"
+		warn "the kernel is tested on ZUI 18.0.12.104 and 18.0.12.187; this firmware is untested"
 		say "  what to check and try: docs/firmware-updates.md"
 		yesno "Install anyway?" ALLOW_UNTESTED_FIRMWARE || return 1 ;;
 	esac

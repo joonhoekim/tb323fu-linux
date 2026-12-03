@@ -9,8 +9,8 @@ The model number is the same in China and elsewhere; the firmware region (PRC / 
 
 > **Status: in daily use, still in development.** What does not work yet: [Known issues](docs/hardware-status.md#known-issues).
 
-> **Android firmware:** tested on ZUI 18.0.12.104; on 18.0.12.187 Linux hangs during boot. Keep the OTA apps
-> disabled: [Updating Android firmware](docs/firmware-updates.md).
+> **Android firmware:** tested on ZUI 18.0.12.104; works on 18.0.12.187 from `kernel-t70` (tested by users with the
+> same fix; older kernels hang during boot on .187). Keep the OTA apps disabled: [Updating Android firmware](docs/firmware-updates.md).
 
 ## What this is
 

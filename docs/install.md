@@ -16,8 +16,8 @@ The result is the same on every PC: Ubuntu 26.04 with GNOME (unless you [pick an
 partition `baldur-root-sd` of the microSD card, the release kernel in `boot_a`, Android's boot image in `boot_b`, and
 Open Device Helper installed.
 
-> **Android firmware:** tested on ZUI 18.0.12.104; on 18.0.12.187 Linux hangs during boot
-> ([#9](https://github.com/joonhoekim/tb323fu-linux/issues/9)). Keep the OTA apps disabled:
+> **Android firmware:** tested on ZUI 18.0.12.104; works on 18.0.12.187 from `kernel-t70` (tested by users with the
+> same fix; older kernels hang during boot on .187, [#9](https://github.com/joonhoekim/tb323fu-linux/issues/9)). Keep the OTA apps disabled:
 > [Updating Android firmware](firmware-updates.md).
 
 **If something goes wrong:** [Recovery](recovery.md). The tablet keeps Android's boot image in `boot_b`; holding
