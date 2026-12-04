@@ -10,8 +10,18 @@
 SPEAKER_ATTEN=159
 SPEAKER_ATTEN_PROTECTED=21
 [ -r /etc/tb323fu/audio.conf ] && . /etc/tb323fu/audio.conf
-card=$(awk '/LENOVO|TB323FU/{print $1; exit}' /proc/asound/cards)
-[ -n "$card" ] || { echo "no TB323FU sound card"; exit 0; }
+find_card() {
+	[ -r /proc/asound/cards ] || return 1
+	awk '/LENOVO|TB323FU/{print $1; exit}' /proc/asound/cards
+}
+card_ready() {
+	[ -n "$1" ] && [ -r "/dev/snd/controlC$1" ] &&
+	amixer -c "$1" cget name=aw_dev_0_volume > /dev/null 2>&1 &&
+	amixer -c "$1" cget name=aw_dev_1_volume > /dev/null 2>&1
+}
+get_att() {
+	amixer -c "$card" cget name="$1" 2>/dev/null | sed -n 's/.*: values=//p' | head -n 1
+}
 set_att() {
 	amixer -q -c "$card" cset name=aw_dev_0_volume "$1" &&
 	amixer -q -c "$card" cset name=aw_dev_1_volume "$1"
@@ -25,22 +35,75 @@ cfg() {
 	pw-metadata 0 default.configured.audio.sink 2>/dev/null |
 		grep -o '"name":"[^"]*"' | cut -d'"' -f4
 }
-case $1 in
+has_prot() {
+	pw-cli ls Node 2>/dev/null | grep -q "node.name = \"$prot\""
+}
+wait_audio_service() {
+	n=0
+	while [ "$(systemctl --system show -p ActiveState --value tb323fu-audio.service 2>/dev/null)" = activating ]; do
+		n=$((n + 1))
+		[ $n -gt 16 ] && break
+		sleep 0.5
+	done
+}
+case ${1:-} in
 on)
+	# On cold boot the user session and PipeWire can start several seconds
+	# before the ADSP probes the sound card; wait for the card and its
+	# amplifier controls instead of exiting and leaving boot attenuation.
+	waited=0
+	i=0
+	while :; do
+		card=$(find_card)
+		card_ready "$card" && break
+		i=$((i + 1))
+		if [ $i -gt 60 ]; then
+			if [ -n "$card" ]; then
+				echo "TB323FU sound card $card not ready (controls/permissions)"
+				exit 1
+			fi
+			echo "no TB323FU sound card"
+			exit 0
+		fi
+		waited=1
+		sleep 0.5
+	done
+	if [ "$waited" -eq 1 ]; then
+		# Give udev (91-tb323fu-audio.rules) and tb323fu-audio.service a
+		# moment to finish applying safe boot defaults before opening gain.
+		wait_audio_service
+		sleep 1
+		wait_audio_service
+	fi
 	case "$(cfg)" in
 	"" | *HiFi__Speaker__sink | effect_input.speaker_plus*)
 		pw-metadata 0 default.configured.audio.sink "{\"name\":\"$prot\"}" > /dev/null ;;
 	esac
 	# open the amplifiers only once the protected sink exists
 	i=0
-	until pw-cli ls Node 2>/dev/null | grep -q "node.name = \"$prot\""; do
+	until has_prot; do
 		i=$((i + 1))
 		[ $i -gt 20 ] && { echo "no $prot -- staying at $SPEAKER_ATTEN"; set_att "$SPEAKER_ATTEN"; exit 1; }
 		sleep 0.5
 	done
-	set_att "$SPEAKER_ATTEN_PROTECTED" ;;
-off) set_att "$SPEAKER_ATTEN" ;;
+	set_att "$SPEAKER_ATTEN_PROTECTED" || exit 1
+	if [ "$waited" -eq 1 ]; then
+		# Guard against a slightly delayed alsa-restore / tb323fu-audio.service
+		# resetting the amplifiers to SPEAKER_ATTEN right after we open them.
+		sleep 2
+		v0=$(get_att aw_dev_0_volume)
+		v1=$(get_att aw_dev_1_volume)
+		if { [ "$v0" != "$SPEAKER_ATTEN_PROTECTED" ] || [ "$v1" != "$SPEAKER_ATTEN_PROTECTED" ]; } && has_prot; then
+			set_att "$SPEAKER_ATTEN_PROTECTED" || exit 1
+		fi
+	fi ;;
+off)
+	card=$(find_card)
+	[ -n "$card" ] || { echo "no TB323FU sound card"; exit 0; }
+	set_att "$SPEAKER_ATTEN" ;;
 status)
+	card=$(find_card)
+	[ -n "$card" ] || { echo "no TB323FU sound card"; exit 0; }
 	amixer -c "$card" cget name=aw_dev_0_volume | sed -n 's/.*: values=/aw_dev_0_volume /p'
 	amixer -c "$card" cget name=aw_dev_1_volume | sed -n 's/.*: values=/aw_dev_1_volume /p'
 	echo "default output: $(cfg)" ;;
