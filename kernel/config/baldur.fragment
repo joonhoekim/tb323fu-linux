@@ -10,6 +10,9 @@
 # driver probes. As a module (=m in the OnePlus fragment) it probes too late
 # and the device keeps resetting.
 CONFIG_QCOM_WDT=y
+# Under Gunyah that APSS watchdog is emulated and never resets the SoC. The
+# board DT disables it (0236), so qcom_scm registers the hypervisor's watchdog.
+CONFIG_GUNYAH_WATCHDOG=y
 
 # The panel is the only console (no UART is wired out). It starts on the
 # bootloader's splash buffer, which simpledrm binds through
