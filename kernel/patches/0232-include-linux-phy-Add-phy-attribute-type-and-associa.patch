@@ -1,0 +1,96 @@
+From 19bae2bd30d1158823d8e7e9d7902a330f5a2827 Mon Sep 17 00:00:00 2001
+From: Krishna Kurapati <krishna.kurapati@oss.qualcomm.com>
+Date: Sun, 13 Sep 2026 20:10:45 +0530
+Subject: [PATCH] include: linux: phy: Add phy attribute "type" and associated
+ helpers
+
+In cases like USB High-speed phys which can be either USB2 or EUSB2, it is
+required to know the type of phy (rather than the operating mode) because
+DP and DM interrupt lines need to be configured differently for each of
+them.
+
+Add support to cache the PHY_TYPE and add the following helpers:
+
+- phy_set_type() for the phy drivers (like m31_eusb2 or snps-eusb2) to
+declare what type of PHY they are (in this case PHY_TYPE_EUSB2).
+
+- phy_get_type() for the consumers (like USB controllers) to query the
+type of phy connected to them.
+
+Reviewed-by: Thinh Nguyen <Thinh.Nguyen@synopsys.com>
+Reviewed-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+Signed-off-by: Krishna Kurapati <krishna.kurapati@oss.qualcomm.com>
+Tested-by: Joonhoe Kim <26rote@gmail.com> # Lenovo Legion Tab Y700 Gen 5 (Kaanapali, M31 eUSB2 PHY)
+Link: https://patch.msgid.link/20260913-eusb2-interrupt-v8-v8-2-0f505b9c394b@oss.qualcomm.com
+Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+---
+ include/linux/phy/phy.h | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/include/linux/phy/phy.h b/include/linux/phy/phy.h
+index 14b924a88411f..0ea948dbaea27 100644
+--- a/include/linux/phy/phy.h
++++ b/include/linux/phy/phy.h
+@@ -21,6 +21,8 @@
+ #include <linux/phy/phy-lvds.h>
+ #include <linux/phy/phy-mipi-dphy.h>
+ 
++#include <dt-bindings/phy/phy.h>
++
+ struct phy;
+ 
+ enum phy_mode {
+@@ -152,11 +154,13 @@ struct phy_ops {
+  * @bus_width: Data path width implemented by PHY
+  * @max_link_rate: Maximum link rate supported by PHY (units to be decided by producer and consumer)
+  * @mode: PHY mode
++ * @type: PHY type
+  */
+ struct phy_attrs {
+ 	u32			bus_width;
+ 	u32			max_link_rate;
+ 	enum phy_mode		mode;
++	int			type;
+ };
+ 
+ /**
+@@ -262,6 +266,20 @@ static inline enum phy_mode phy_get_mode(struct phy *phy)
+ {
+ 	return phy->attrs.mode;
+ }
++
++static inline int phy_get_type(struct phy *phy)
++{
++	if (phy)
++		return phy->attrs.type;
++
++	return PHY_NONE;
++}
++
++static inline void phy_set_type(struct phy *phy, int type)
++{
++	phy->attrs.type = type;
++}
++
+ int phy_reset(struct phy *phy);
+ int phy_calibrate(struct phy *phy);
+ int phy_notify_connect(struct phy *phy, int port);
+@@ -395,6 +413,15 @@ static inline enum phy_mode phy_get_mode(struct phy *phy)
+ 	return PHY_MODE_INVALID;
+ }
+ 
++static inline int phy_get_type(struct phy *phy)
++{
++	return PHY_NONE;
++}
++
++static inline void phy_set_type(struct phy *phy, int type)
++{
++}
++
+ static inline int phy_reset(struct phy *phy)
+ {
+ 	if (!phy)
+-- 
+2.53.0
+

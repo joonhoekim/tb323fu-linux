@@ -1,8 +1,8 @@
-From 2b4eb8821a817f340af19d0de0b2ae9c9247ec3d Mon Sep 17 00:00:00 2001
+From 5b39b3ff999d45408051a75bd1e4556cae999ef9 Mon Sep 17 00:00:00 2001
 From: Qianhui Xu <xiaqinghuan@mail.ustc.edu.cn>
-Date: Tue, 17 Nov 2026 13:21:11 +0800
-Subject: [PATCH] Input: aw86927 - handle the AW8693X play and boost
- register layout
+Date: Tue, 24 Nov 2026 12:50:39 +0800
+Subject: [PATCH] Input: aw86927 - handle the AW8693X play and boost register
+ layout
 
 AW86937 and AW86938 keep the same register map as the AW86927 but move
 two bits and invert the stop handshake:
@@ -17,12 +17,13 @@ two bits and invert the stop handshake:
     return it instead of forcing the state machine.
 
 Signed-off-by: Qianhui Xu <xiaqinghuan@mail.ustc.edu.cn>
+Tested-by: Joonhoe Kim <26rote@gmail.com> # Lenovo Y700 Gen 5 (TB323FU)
 ---
  drivers/input/misc/aw86927.c | 65 +++++++++++++++++++++++++++---------
  1 file changed, 49 insertions(+), 16 deletions(-)
 
 diff --git a/drivers/input/misc/aw86927.c b/drivers/input/misc/aw86927.c
-index b2a343ec73dd..782ce36349d0 100644
+index b2a343ec73dd1..782ce36349d08 100644
 --- a/drivers/input/misc/aw86927.c
 +++ b/drivers/input/misc/aw86927.c
 @@ -49,6 +49,14 @@
@@ -143,3 +144,6 @@ index b2a343ec73dd..782ce36349d0 100644
  	if (err)
  		return err;
  
+-- 
+2.53.0
+

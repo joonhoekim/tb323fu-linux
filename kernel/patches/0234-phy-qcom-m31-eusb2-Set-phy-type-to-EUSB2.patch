@@ -1,0 +1,35 @@
+From 98e15fa8a15441d2cda847bc1b8e3d3d8f2d70fb Mon Sep 17 00:00:00 2001
+From: Krishna Kurapati <krishna.kurapati@oss.qualcomm.com>
+Date: Sun, 13 Sep 2026 20:10:47 +0530
+Subject: [PATCH] phy: qcom: m31-eusb2: Set phy type to EUSB2
+
+USB controllers like DWC3 are agnostic of the kind of phy (USB2/eUSB2)
+connected to it. Set the phy type to EUSB2 to let the controller know
+the phy type when queried during its probe.
+
+Reviewed-by: Thinh Nguyen <Thinh.Nguyen@synopsys.com>
+Reviewed-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+Signed-off-by: Krishna Kurapati <krishna.kurapati@oss.qualcomm.com>
+Tested-by: Joonhoe Kim <26rote@gmail.com> # Lenovo Legion Tab Y700 Gen 5 (Kaanapali, M31 eUSB2 PHY)
+Link: https://patch.msgid.link/20260913-eusb2-interrupt-v8-v8-4-0f505b9c394b@oss.qualcomm.com
+Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+---
+ drivers/phy/qualcomm/phy-qcom-m31-eusb2.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-m31-eusb2.c b/drivers/phy/qualcomm/phy-qcom-m31-eusb2.c
+index 275df38256de3..72fa71003fd92 100644
+--- a/drivers/phy/qualcomm/phy-qcom-m31-eusb2.c
++++ b/drivers/phy/qualcomm/phy-qcom-m31-eusb2.c
+@@ -277,6 +277,8 @@ static int m31eusb2_phy_probe(struct platform_device *pdev)
+ 		return dev_err_probe(dev, PTR_ERR(phy->phy),
+ 				     "failed to create phy\n");
+ 
++	phy_set_type(phy->phy, PHY_TYPE_EUSB2);
++
+ 	ret = devm_regulator_bulk_get_const(dev, M31_EUSB_NUM_VREGS,
+ 					    m31_eusb_phy_vregs, &phy->vregs);
+ 	if (ret)
+-- 
+2.53.0
+

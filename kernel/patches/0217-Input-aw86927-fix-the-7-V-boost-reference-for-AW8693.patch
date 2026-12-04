@@ -1,6 +1,6 @@
-From 68e55278138b5da7b8aedb056f67b57b0ad252d4 Mon Sep 17 00:00:00 2001
+From 2c0ac1671b71354ce045f8c9fa644ef5f3d9b935 Mon Sep 17 00:00:00 2001
 From: Qianhui Xu <xiaqinghuan@mail.ustc.edu.cn>
-Date: Tue, 17 Nov 2026 13:21:07 +0800
+Date: Tue, 24 Nov 2026 12:50:35 +0800
 Subject: [PATCH] Input: aw86927 - fix the 7 V boost reference for AW86938
 
 AW86938_PLAYCFG1_BST_7000MV names 7 V, but the register encodes the boost
@@ -18,7 +18,7 @@ Signed-off-by: Qianhui Xu <xiaqinghuan@mail.ustc.edu.cn>
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/drivers/input/misc/aw86927.c b/drivers/input/misc/aw86927.c
-index f53b8f004cb3..02cf7ea74ec2 100644
+index f53b8f004cb36..02cf7ea74ec20 100644
 --- a/drivers/input/misc/aw86927.c
 +++ b/drivers/input/misc/aw86927.c
 @@ -47,7 +47,7 @@
@@ -30,3 +30,6 @@ index f53b8f004cb3..02cf7ea74ec2 100644
  
  #define AW86927_PLAYCFG2_REG			0x07
  
+-- 
+2.53.0
+

@@ -1,6 +1,6 @@
-From 099067aa12c54266a75ea6a5e49ad07b0abc8a3a Mon Sep 17 00:00:00 2001
+From 20bca9116e044f67227611bd2036605611ab1a5d Mon Sep 17 00:00:00 2001
 From: Qianhui Xu <xiaqinghuan@mail.ustc.edu.cn>
-Date: Tue, 17 Nov 2026 13:21:10 +0800
+Date: Tue, 24 Nov 2026 12:50:38 +0800
 Subject: [PATCH] Input: aw86927 - add support for Awinic AW86937
 
 The AW86937 reports CHIPID 0x9370 and is register compatible with the
@@ -9,12 +9,13 @@ the haptic initialisation.  Detection stays by CHIPID, so the existing
 AW86927 compatible keeps working as fallback.
 
 Signed-off-by: Qianhui Xu <xiaqinghuan@mail.ustc.edu.cn>
+Tested-by: Joonhoe Kim <26rote@gmail.com> # Lenovo Y700 Gen 5 (TB323FU)
 ---
  drivers/input/misc/aw86927.c | 6 ++++++
  1 file changed, 6 insertions(+)
 
 diff --git a/drivers/input/misc/aw86927.c b/drivers/input/misc/aw86927.c
-index 53e48406d723..b2a343ec73dd 100644
+index 53e48406d7234..b2a343ec73dd1 100644
 --- a/drivers/input/misc/aw86927.c
 +++ b/drivers/input/misc/aw86927.c
 @@ -146,6 +146,7 @@
@@ -51,3 +52,6 @@ index 53e48406d723..b2a343ec73dd 100644
  	case AW86938_CHIPID:
  		haptics->model = AW86938;
  		break;
+-- 
+2.53.0
+

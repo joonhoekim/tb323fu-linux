@@ -1,6 +1,6 @@
-From 6ce80b95cd536346c0ec627447fcdcd48ca57de1 Mon Sep 17 00:00:00 2001
+From 85c548fb1e2029ccbf2fe610b0bb9028a067e973 Mon Sep 17 00:00:00 2001
 From: Qianhui Xu <xiaqinghuan@mail.ustc.edu.cn>
-Date: Tue, 17 Nov 2026 13:21:08 +0800
+Date: Tue, 24 Nov 2026 12:50:36 +0800
 Subject: [PATCH] Input: aw86927 - widen the AW86938 boost mode mask
 
 The boost mode of the AW86938 and AW86937 is a two-bit field at bits 6:5
@@ -17,7 +17,7 @@ Signed-off-by: Qianhui Xu <xiaqinghuan@mail.ustc.edu.cn>
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/drivers/input/misc/aw86927.c b/drivers/input/misc/aw86927.c
-index 02cf7ea74ec2..53e48406d723 100644
+index 02cf7ea74ec20..53e48406d7234 100644
 --- a/drivers/input/misc/aw86927.c
 +++ b/drivers/input/misc/aw86927.c
 @@ -44,7 +44,7 @@
@@ -29,3 +29,6 @@ index 02cf7ea74ec2..53e48406d723 100644
  #define AW86938_PLAYCFG1_BST_MODE_BYPASS	0
  #define AW86938_PLAYCFG1_BST_VOUT_VREFSET_MASK	GENMASK(4, 0)
  #define AW86938_PLAYCFG1_BST_7000MV		0x09
+-- 
+2.53.0
+

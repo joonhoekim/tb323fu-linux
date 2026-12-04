@@ -1,0 +1,39 @@
+From e22fb076ed753884f9c3b2622ad54470fc7bfd80 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Fri, 4 Dec 2026 00:31:26 +0900
+Subject: [PATCH] arm64: dts: qcom: kaanapali: Mark the DCC TPDM as failed
+
+On the Lenovo Y700 Gen 5 (TB323FU) with recent firmware, reading the
+CoreSight ID registers of the DCC TPDM at 0x10003000 hangs the bus. The
+AMBA bus reads them to match a driver, so the boot stops there and the
+watchdog resets the board. Older firmware on the same device allows the
+read and returns 0x001f0e04.
+
+Set status = "fail", as shikra.dtsi does for its DCC TPDM, so no AMBA
+device is created for it. Boards whose firmware allows the access can
+set it to "okay".
+
+Fixes: f73959d86c15 ("arm64: dts: qcom: kaanapali: add coresight nodes")
+Suggested-by: OnickerMeow <277483795+OnickerMeow@users.noreply.github.com>
+Link: https://github.com/joonhoekim/tb323fu-linux/issues/9
+Signed-off-by: Joonhoe Kim <26rote@gmail.com>
+---
+ arch/arm64/boot/dts/qcom/kaanapali.dtsi | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/kaanapali.dtsi b/arch/arm64/boot/dts/qcom/kaanapali.dtsi
+index 2b408e101e812..91e2e3523d7f2 100644
+--- a/arch/arm64/boot/dts/qcom/kaanapali.dtsi
++++ b/arch/arm64/boot/dts/qcom/kaanapali.dtsi
+@@ -5718,6 +5718,8 @@ tpdm@10003000 {
+ 
+ 			qcom,cmb-element-bits = <32>;
+ 
++			status = "fail";
++
+ 			out-ports {
+ 				port {
+ 					tpdm_dcc_out: endpoint {
+-- 
+2.53.0
+
