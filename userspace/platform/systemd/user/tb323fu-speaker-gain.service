@@ -10,8 +10,9 @@ BindsTo=pipewire.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+TimeoutStartSec=90
 ExecStart=/usr/libexec/tb323fu/tb323fu-speaker-gain on
-ExecStop=/usr/libexec/tb323fu/tb323fu-speaker-gain off
+ExecStopPost=/usr/libexec/tb323fu/tb323fu-speaker-gain off
 
 [Install]
 WantedBy=pipewire.service
