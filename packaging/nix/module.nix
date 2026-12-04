@@ -168,7 +168,9 @@ in {
           ExecStart = "${pkgs.hexagonrpc}/bin/hexagonrpcd -f /dev/fastrpc-adsp-secure -d adsp -s -R ${cfg.sensors.dataDir}";
           User = "fastrpc";
           Group = "fastrpc";
-          Restart = "on-failure";
+          # started right after the ADSP comes up, it can find the sensor PD not
+          # ready yet and exit 0; then no sensors appear until it is started again
+          Restart = "always";
           RestartSec = 5;
         };
       };
