@@ -122,7 +122,7 @@ column names the source; see that tree's history for the individual authors.
 | `0101` | drm/msm/dp: check the PHY power-on and DPCD link status returns | Victor Fuentes | infiniti-mainline (Victor Fuentes) | community, not upstream | `7dcd497771e0649d` |
 | `0102` | drm/msm/dp: reset the link caps on every DPCD read | Victor Fuentes | infiniti-mainline (Victor Fuentes) | community, not upstream | `e8b2f54c35c9e802` |
 | `0103` | clk: qcom: gdsc: drop the controller reference only if it was taken | Joonhoe Kim | this project | local | `cac3ca5aa1071443` |
-| `0104` | usb: dwc3: tell xHCI that it lost its state when the core is powered off | Joonhoe Kim | this project | sent upstream 2026-09-29, under review | `241ae504c37a9442` |
+| `0104` | usb: dwc3: tell xHCI that it lost its state when the core is powered off | Joonhoe Kim | this project | applied upstream 2026-12-04 (Greg's `usb-testing`) | `241ae504c37a9442` |
 | `0105` | drm/msm/dpu: compute the CRTC bandwidth from the state being checked | Joonhoe Kim | this project | applied to msm-next 2026-10-06 (`480ba24aa340`, [lore](https://lore.kernel.org/all/20261002130656.50577-1-26rote@gmail.com/)) | `d308e4ba73faca78` |
 | `0106` | cpuidle: psci-domain: baldur: use the system domain state only in system suspend | Joonhoe Kim | this project | local workaround (cpuidle system domain state only in suspend) | `e5fe440e8cc5bdfb` |
 | `0107` | power: supply: qcom_battmgr: fix the battery current sign on Kaanapali | Joonhoe Kim | this project | sent upstream 2026-10-16 (1/2 with 0132, [lore](https://lore.kernel.org/all/20261016124806.1789-1-26rote@gmail.com/)) | `0a838c98a286a567` |
@@ -161,7 +161,7 @@ column names the source; see that tree's history for the individual authors.
 | `0144` | drm/panel: nt36523: baldur: report the panel physical size | Joonhoe Kim | this project | local (panel; issue #16) | `57c3723e43a47e88` |
 | `0145` | input: nt36536: ignore pen ID reports and reports outside the axes | Joonhoe Kim | this project | local (Lenovo Tab Pen Plus, issue #16) | `b2b5cfdb8e160700` |
 | `0146` | input: nt36536: report the pen pressure range 0..4095 | Joonhoe Kim | this project | local (Lenovo Tab Pen Plus, issue #16) | `d6a9beb22c7d422b` |
-| `0147` | usb: typec: ucsi: Leave the mux to the altmode driver for alt mode partners | Joonhoe Kim | this project | upstream candidate | `7353ccb93231c5ec` |
+| `0147` | usb: typec: ucsi: Leave the mux to the altmode driver for alt mode partners | Joonhoe Kim | this project | applied upstream 2026-12-04 (Greg's `usb-linus`, [lore](https://lore.kernel.org/all/20261103135046.1654-1-26rote@gmail.com/)) | `7353ccb93231c5ec` |
 | `0148` | arm64: configs: baldur: drop no_console_suspend from the command line | Joonhoe Kim | this project | local | `bd9ca58e00dadbfa` |
 | `0150` | drm/msm/dp: Track the PHY power and link clock state | Joonhoe Kim | this project, based on Xilin Wu's msm-dp-hdr10 v2 08/20 and part of 09/20 ([lore](https://lore.kernel.org/all/20261009-msm-dp-hdr10-v2-8-1835d4966da3@radxa.com/), not merged) | local | `03f6d92dd65c8f0f` |
 | `0151` | drm/msm/dp: Release the PHY init when the link is not powered | Joonhoe Kim | this project | upstream candidate | `3c06f42319c69716` |
