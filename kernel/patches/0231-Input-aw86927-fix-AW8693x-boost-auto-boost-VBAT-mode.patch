@@ -1,0 +1,489 @@
+From 77111a09da0157afbb8bed8a03abf550b05785ee Mon Sep 17 00:00:00 2001
+From: Zeknes <zeknes@163.com>
+Date: Fri, 4 Dec 2026 10:57:56 +0800
+Subject: [PATCH] Input: aw86927 - fix AW8693x boost, auto-boost, VBAT mode and
+ analog init
+
+The AW8693x register handling added earlier leaves AW86937/AW86938
+actuators running in battery-bypass mode and writes AW86927-specific
+analog trim registers:
+
+  - PLAYCFG3 (0x08) AUTO_BST remains at bit 4 on AW86937/AW86938, as on
+    AW86927; bit 2 is BRK_BST_MD.  Setting bit 2 instead of bit 4 left
+    AUTO_BST disabled.
+  - PLAYCFG1 (0x06) BST_MODE (bits 6:5) was programmed to BYPASS (0) in
+    RAM mode instead of BOOST (1), and the boost voltage defaulted to
+    7000 mV (0x09) instead of the 8500 mV (0x0f) used by the stock
+    TB323FU devicetree.  Combined with AUTO_BST off, the LRA was driven
+    from the raw battery rail rather than the 8.5 V boost rail.
+  - VBATCTRL (0x4c) bit 6 was set to 1 instead of SW mode (0) on
+    AW8693x RAM playback.
+  - Analog trim unlock on AW8693x is register 0x5e (not AW86927's 0x5b),
+    and the analog, continuous-brake, PWM protection and VBAT reference
+    registers differ from AW86927.
+
+Fix these register sequences for AW86937/AW86938 while leaving AW86927
+unchanged.  Expose optional bst_vol_mv (6000..11000, default 8500 mV)
+and trim_lra (0..127, default -1 to leave the chip default untouched)
+module parameters, and keep the standby-toggle recovery fallback if
+aw86927_stop() times out.
+
+Signed-off-by: Zeknes <zeknes@163.com>
+---
+ drivers/input/misc/aw86927.c | 301 +++++++++++++++++++++++++++--------
+ 1 file changed, 236 insertions(+), 65 deletions(-)
+
+diff --git a/drivers/input/misc/aw86927.c b/drivers/input/misc/aw86927.c
+index b5745dc..27fa6eb 100644
+--- a/drivers/input/misc/aw86927.c
++++ b/drivers/input/misc/aw86927.c
+@@ -13,6 +13,7 @@
+ #include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
+ #include <linux/input.h>
++#include <linux/minmax.h>
+ #include <linux/module.h>
+ #include <linux/pm.h>
+ #include <linux/regmap.h>
+@@ -47,15 +48,17 @@
+ #define AW86938_PLAYCFG1_REG			0x06
+ #define AW86938_PLAYCFG1_BST_MODE_MASK		GENMASK(6, 5)
+ #define AW86938_PLAYCFG1_BST_MODE_BYPASS	0
++#define AW86938_PLAYCFG1_BST_MODE_BOOST		1
+ #define AW86938_PLAYCFG1_BST_VOUT_VREFSET_MASK	GENMASK(4, 0)
+ #define AW86938_PLAYCFG1_BST_7000MV		0x09
++#define AW86938_PLAYCFG1_BST_8500MV		0x0f
+ 
+ /*
+- * The AW8693x parts move auto-boost to bit 2 of PLAYCFG3 and stop playback
+- * by selecting the dedicated stop mode and then issuing a GO, unlike the
+- * AW86927 which has an explicit STOP bit in PLAYCFG4.
++ * On AW86937/AW86938, AUTO_BST stays at bit 4 of PLAYCFG3 (same as AW86927),
++ * while bit 2 is BRK_BST_MD.  Playback is stopped by selecting PLAY_MODE_STOP
++ * in PLAYCFG3 and then issuing GO in PLAYCFG4.
+  */
+-#define AW8693X_PLAYCFG3_AUTO_BST_MASK		BIT(2)
++#define AW8693X_PLAYCFG3_BRK_BST_MD_MASK	BIT(2)
+ #define AW8693X_PLAYCFG3_PLAY_MODE_STOP		3
+ 
+ #define AW86927_PLAYCFG2_REG			0x07
+@@ -82,6 +85,7 @@
+ #define AW86927_WAVCFG9_SEQ1LOOP_INFINITELY	0x0f
+ 
+ #define AW86927_CONTCFG1_REG			0x18
++#define AW8693X_CONTCFG1_SMART_LOOP_MASK	BIT(7)
+ #define AW86927_CONTCFG1_BRK_BST_MD_MASK	GENMASK(6, 6)
+ 
+ #define AW86927_CONTCFG5_REG			0x1c
+@@ -91,6 +95,7 @@
+ #define AW86927_CONTCFG10_REG			0x21
+ #define AW86927_CONTCFG10_BRK_TIME_MASK		GENMASK(7, 0)
+ #define AW86927_CONTCFG10_BRK_TIME_DEFAULT	8
++#define AW8693X_CONTCFG10_BRK_TIME_DEFAULT	4
+ 
+ #define AW86927_CONTCFG13_REG			0x24
+ #define AW86927_CONTCFG13_TSET_MASK		GENMASK(7, 4)
+@@ -142,6 +147,8 @@
+ #define AW86927_VBATCTRL_VBAT_MODE_SW		0
+ 
+ #define AW86927_DETCFG1_REG			0x4d
++#define AW8693X_DETCFG1_VBAT_REF_MASK		GENMASK(6, 4)
++#define AW8693X_DETCFG1_VBAT_REF_VAL		0x03
+ #define AW86927_DETCFG1_DET_GO_MASK		GENMASK(1, 0)
+ #define AW86927_DETCFG1_DET_GO_DET_SEQ0		1
+ #define AW86927_DETCFG1_DET_GO_NA		0
+@@ -152,6 +159,9 @@
+ #define AW86927_DETCFG2_D2S_GAIN_MASK		GENMASK(2, 0)
+ #define AW86927_DETCFG2_D2S_GAIN_10		4
+ 
++#define AW8693X_UVLO_REG			0x56
++#define AW8693X_UVLO_VOL_MASK			GENMASK(1, 0)
++
+ #define AW86927_CHIPIDH_REG			0x57
+ #define AW86927_CHIPIDL_REG			0x58
+ #define AW86927_CHIPID				0x9270
+@@ -159,9 +169,13 @@
+ #define AW86938_CHIPID				0x9380
+ 
+ #define AW86927_TMCFG_REG			0x5b
++#define AW8693X_TRIM_LRA_REG			0x5d
++#define AW8693X_TRIM_LRA_MASK			GENMASK(6, 0)
++#define AW8693X_TMCFG_REG			0x5e
+ #define AW86927_TMCFG_UNLOCK			0x7d
+ #define AW86927_TMCFG_LOCK			0x00
+ 
++#define AW8693X_ANACFG_6F_REG			0x6f
+ #define AW86927_ANACFG11_REG			0x70
+ 
+ #define AW86927_ANACFG12_REG			0x71
+@@ -180,11 +194,22 @@
+ #define AW86927_ANACFG16_BST_SRC_MASK		GENMASK(4, 4)
+ #define AW86927_ANACFG16_BST_SRC_3NS		0
+ 
++#define AW8693X_ANACFG_77_REG			0x77
++#define AW8693X_ANACFG_7D_REG			0x7d
++
+ /* default value of base addr */
+ #define AW86927_RAM_BASE_ADDR			0x800
+ #define AW86927_BASEADDRH_VAL			0x08
+ #define AW86927_BASEADDRL_VAL			0x00
+ 
++static unsigned int bst_vol_mv = 8500;
++module_param(bst_vol_mv, uint, 0644);
++MODULE_PARM_DESC(bst_vol_mv, "AW8693x boost voltage in mV (6000..11000, default 8500)");
++
++static int trim_lra = -1;
++module_param(trim_lra, int, 0444);
++MODULE_PARM_DESC(trim_lra, "AW8693x TRIM_LRA register override (0..127, -1 to leave default)");
++
+ enum aw86927_work_mode {
+ 	AW86927_STANDBY_MODE,
+ 	AW86927_RAM_MODE,
+@@ -247,6 +272,17 @@ static const struct aw86927_sram_waveform_header sram_waveform_header = {
+ 			ARRAY_SIZE(aw86927_waveform) - 1),
+ };
+ 
++static inline bool aw86927_is_93x(const struct aw86927_data *haptics)
++{
++	return haptics->model == AW86937 || haptics->model == AW86938;
++}
++
++static u8 aw8693x_bst_vol_reg(unsigned int mv)
++{
++	mv = clamp(mv, 6000U, 11000U);
++	return (u8)(((mv - 6000U) / 250U) + 5U);
++}
++
+ static int aw86927_wait_enter_standby(struct aw86927_data *haptics)
+ {
+ 	unsigned int reg_val;
+@@ -258,7 +294,8 @@ static int aw86927_wait_enter_standby(struct aw86927_data *haptics)
+ 				       2500, 2500 * 100);
+ 
+ 	if (err) {
+-		dev_err(haptics->dev, "did not enter standby: %d\n", err);
++		dev_err(haptics->dev, "did not enter standby: %d (glb=0x%02x)\n",
++			err, reg_val);
+ 		return err;
+ 	}
+ 	return 0;
+@@ -290,33 +327,51 @@ static int aw86927_play_mode(struct aw86927_data *haptics, u8 play_mode)
+ 		break;
+ 
+ 	case AW86927_RAM_MODE:
+-		err = regmap_update_bits(haptics->regmap,
+-					 AW86927_PLAYCFG3_REG,
+-					 AW86927_PLAYCFG3_PLAY_MODE_MASK,
+-					 FIELD_PREP(AW86927_PLAYCFG3_PLAY_MODE_MASK,
+-						    AW86927_PLAYCFG3_PLAY_MODE_RAM));
+-		if (err)
+-			return err;
+-
+-		err = regmap_update_bits(haptics->regmap,
+-					 AW86927_PLAYCFG1_REG,
+-					 haptics->model == AW86927 ?
+-					 AW86927_PLAYCFG1_BST_MODE_MASK :
+-					 AW86938_PLAYCFG1_BST_MODE_MASK,
+-					 haptics->model == AW86927 ?
+-					 FIELD_PREP(AW86927_PLAYCFG1_BST_MODE_MASK,
+-						    AW86927_PLAYCFG1_BST_MODE_BYPASS) :
+-					 FIELD_PREP(AW86938_PLAYCFG1_BST_MODE_MASK,
+-						    AW86938_PLAYCFG1_BST_MODE_BYPASS));
+-		if (err)
+-			return err;
++		if (aw86927_is_93x(haptics)) {
++			u8 vref = aw8693x_bst_vol_reg(READ_ONCE(bst_vol_mv));
++
++			err = regmap_update_bits(haptics->regmap,
++						 AW86927_PLAYCFG3_REG,
++						 AW86927_PLAYCFG3_PLAY_MODE_MASK |
++						 AW8693X_PLAYCFG3_BRK_BST_MD_MASK,
++						 FIELD_PREP(AW86927_PLAYCFG3_PLAY_MODE_MASK,
++							    AW86927_PLAYCFG3_PLAY_MODE_RAM));
++			if (err)
++				return err;
++
++			err = regmap_update_bits(haptics->regmap,
++						 AW86938_PLAYCFG1_REG,
++						 AW86938_PLAYCFG1_BST_MODE_MASK |
++						 AW86938_PLAYCFG1_BST_VOUT_VREFSET_MASK,
++						 FIELD_PREP(AW86938_PLAYCFG1_BST_MODE_MASK,
++							    AW86938_PLAYCFG1_BST_MODE_BOOST) |
++						 FIELD_PREP(AW86938_PLAYCFG1_BST_VOUT_VREFSET_MASK,
++							    vref));
++			if (err)
++				return err;
++		} else {
++			err = regmap_update_bits(haptics->regmap,
++						 AW86927_PLAYCFG3_REG,
++						 AW86927_PLAYCFG3_PLAY_MODE_MASK,
++						 FIELD_PREP(AW86927_PLAYCFG3_PLAY_MODE_MASK,
++							    AW86927_PLAYCFG3_PLAY_MODE_RAM));
++			if (err)
++				return err;
++
++			err = regmap_update_bits(haptics->regmap,
++						 AW86927_PLAYCFG1_REG,
++						 AW86927_PLAYCFG1_BST_MODE_MASK,
++						 FIELD_PREP(AW86927_PLAYCFG1_BST_MODE_MASK,
++							    AW86927_PLAYCFG1_BST_MODE_BYPASS));
++			if (err)
++				return err;
++		}
+ 
+ 		err = regmap_update_bits(haptics->regmap,
+ 					 AW86927_VBATCTRL_REG,
+ 					 AW86927_VBATCTRL_VBAT_MODE_MASK,
+ 					 FIELD_PREP(AW86927_VBATCTRL_VBAT_MODE_MASK,
+-						    haptics->model == AW86927 ?
+-						    AW86927_VBATCTRL_VBAT_MODE_SW : 1));
++						    AW86927_VBATCTRL_VBAT_MODE_SW));
+ 		if (err)
+ 			return err;
+ 
+@@ -328,7 +383,7 @@ static int aw86927_play_mode(struct aw86927_data *haptics, u8 play_mode)
+ 
+ static int aw86927_stop(struct aw86927_data *haptics)
+ {
+-	bool aw8693x = haptics->model != AW86927;
++	bool aw8693x = aw86927_is_93x(haptics);
+ 	int err;
+ 
+ 	if (aw8693x) {
+@@ -350,13 +405,6 @@ static int aw86927_stop(struct aw86927_data *haptics)
+ 	if (!err)
+ 		return 0;
+ 
+-	/*
+-	 * The AW8693x reliably reaches standby through the stop mode above, so a
+-	 * timeout there is fatal; the AW86927 sometimes needs the nudge.
+-	 */
+-	if (aw8693x)
+-		return err;
+-
+ 	dev_err(haptics->dev, "Failed to enter standby, trying to force it\n");
+ 
+ 	return aw86927_play_mode(haptics, AW86927_STANDBY_MODE);
+@@ -398,14 +446,11 @@ static int aw86927_play_sine(struct aw86927_data *haptics, u16 level)
+ 	if (err)
+ 		return err;
+ 
++	/* AUTO_BST is bit 4 on both AW86927 and AW86937/AW86938 */
+ 	err = regmap_update_bits(haptics->regmap, AW86927_PLAYCFG3_REG,
+-				 haptics->model == AW86927 ?
+-				 AW86927_PLAYCFG3_AUTO_BST_MASK :
+-				 AW8693X_PLAYCFG3_AUTO_BST_MASK,
+-				 haptics->model == AW86927 ?
++				 AW86927_PLAYCFG3_AUTO_BST_MASK,
+ 				 FIELD_PREP(AW86927_PLAYCFG3_AUTO_BST_MASK,
+-					    AW86927_PLAYCFG3_AUTO_BST_ENABLE) :
+-				 AW8693X_PLAYCFG3_AUTO_BST_MASK);
++					    AW86927_PLAYCFG3_AUTO_BST_ENABLE));
+ 	if (err)
+ 		return err;
+ 
+@@ -487,10 +532,150 @@ static void aw86927_hw_reset(struct aw86927_data *haptics)
+ 	usleep_range(8000, 8500);
+ }
+ 
++static int aw8693x_apply_trim_lra(struct aw86927_data *haptics)
++{
++	unsigned int rb = 0;
++	u8 val;
++	int err;
++
++	if (trim_lra < 0)
++		return 0;
++
++	val = (u8)trim_lra & AW8693X_TRIM_LRA_MASK;
++	err = regmap_write(haptics->regmap, AW8693X_TRIM_LRA_REG, val);
++	if (err)
++		return err;
++
++	err = regmap_read(haptics->regmap, AW8693X_TRIM_LRA_REG, &rb);
++	if (err)
++		return err;
++
++	if ((rb & AW8693X_TRIM_LRA_MASK) != val) {
++		err = regmap_write(haptics->regmap, AW8693X_TMCFG_REG,
++				   AW86927_TMCFG_UNLOCK);
++		if (err)
++			return err;
++
++		err = regmap_write(haptics->regmap, AW8693X_TRIM_LRA_REG, val);
++		regmap_write(haptics->regmap, AW8693X_TMCFG_REG,
++			     AW86927_TMCFG_LOCK);
++		if (err)
++			return err;
++	}
++
++	return 0;
++}
++
++static int aw8693x_haptic_init(struct aw86927_data *haptics)
++{
++	static const u8 anacfg_6f_70[2] = { 0x1c, 0x0e };
++	u8 vref = aw8693x_bst_vol_reg(READ_ONCE(bst_vol_mv));
++	int err;
++
++	/* 24 kHz RAM sample rate and gain bypass */
++	err = regmap_update_bits(haptics->regmap, AW86927_SYSCTRL4_REG,
++				 AW86927_SYSCTRL4_WAVDAT_MODE_MASK |
++				 AW86927_SYSCTRL4_GAIN_BYPASS_MASK,
++				 FIELD_PREP(AW86927_SYSCTRL4_WAVDAT_MODE_MASK,
++					    AW86927_SYSCTRL4_WAVDAT_24K) |
++				 FIELD_PREP(AW86927_SYSCTRL4_GAIN_BYPASS_MASK, 1));
++	if (err)
++		return err;
++
++	/* Continuous / braking parameters matching vendor defaults */
++	err = regmap_update_bits(haptics->regmap, AW86927_CONTCFG1_REG,
++				 AW8693X_CONTCFG1_SMART_LOOP_MASK, 0);
++	if (err)
++		return err;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_CONTCFG5_REG,
++				 AW86927_CONTCFG5_BRK_GAIN_MASK,
++				 FIELD_PREP(AW86927_CONTCFG5_BRK_GAIN_MASK, 0x08));
++	if (err)
++		return err;
++
++	err = regmap_write(haptics->regmap, AW86927_CONTCFG10_REG,
++			   AW8693X_CONTCFG10_BRK_TIME_DEFAULT);
++	if (err)
++		return err;
++
++	/* Protection defaults */
++	err = regmap_update_bits(haptics->regmap, AW86927_PWMCFG1_REG,
++				 AW86927_PWMCFG1_PRC_EN_MASK,
++				 FIELD_PREP(AW86927_PWMCFG1_PRC_EN_MASK,
++					    AW86927_PWMCFG1_PRC_DISABLE));
++	if (err)
++		return err;
++
++	err = regmap_write(haptics->regmap, AW86927_PWMCFG3_REG,
++			   FIELD_PREP(AW86927_PWMCFG3_PR_EN_MASK, 1) |
++			   FIELD_PREP(AW86927_PWMCFG3_PRCTIME_MASK, 0x3f));
++	if (err)
++		return err;
++
++	err = regmap_write(haptics->regmap, AW86927_PWMCFG4_REG, 0x32);
++	if (err)
++		return err;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_DETCFG1_REG,
++				 AW8693X_DETCFG1_VBAT_REF_MASK,
++				 FIELD_PREP(AW8693X_DETCFG1_VBAT_REF_MASK,
++					    AW8693X_DETCFG1_VBAT_REF_VAL));
++	if (err)
++		return err;
++
++	/*
++	 * AW8693x analog trim registers live behind unlock register 0x5e
++	 * (not AW86927's 0x5b).
++	 */
++	err = regmap_write(haptics->regmap, AW8693X_TMCFG_REG, AW86927_TMCFG_UNLOCK);
++	if (err)
++		return err;
++
++	err = regmap_update_bits(haptics->regmap, AW8693X_UVLO_REG,
++				 AW8693X_UVLO_VOL_MASK, 0x00);
++	if (!err)
++		err = regmap_bulk_write(haptics->regmap, AW8693X_ANACFG_6F_REG,
++					anacfg_6f_70, sizeof(anacfg_6f_70));
++	if (!err)
++		err = regmap_write(haptics->regmap, AW86927_ANACFG13_REG, 0x03);
++	if (!err)
++		err = regmap_write(haptics->regmap, AW8693X_ANACFG_77_REG, 0x80);
++	if (!err)
++		err = regmap_write(haptics->regmap, AW8693X_ANACFG_7D_REG, 0x41);
++
++	regmap_write(haptics->regmap, AW8693X_TMCFG_REG, AW86927_TMCFG_LOCK);
++	if (err)
++		return err;
++
++	/* Boost voltage (default 8500 mV -> 0x0f) + BOOST mode bit 5 */
++	err = regmap_update_bits(haptics->regmap, AW86938_PLAYCFG1_REG,
++				 AW86938_PLAYCFG1_BST_MODE_MASK |
++				 AW86938_PLAYCFG1_BST_VOUT_VREFSET_MASK,
++				 FIELD_PREP(AW86938_PLAYCFG1_BST_MODE_MASK,
++					    AW86938_PLAYCFG1_BST_MODE_BOOST) |
++				 FIELD_PREP(AW86938_PLAYCFG1_BST_VOUT_VREFSET_MASK,
++					    vref));
++	if (err)
++		return err;
++
++	/* Clear AUTO_BST (bit 4) and BRK_BST_MD (bit 2) before RAM init */
++	err = regmap_update_bits(haptics->regmap, AW86927_PLAYCFG3_REG,
++				 AW86927_PLAYCFG3_AUTO_BST_MASK |
++				 AW8693X_PLAYCFG3_BRK_BST_MD_MASK, 0);
++	if (err)
++		return err;
++
++	return aw8693x_apply_trim_lra(haptics);
++}
++
+ static int aw86927_haptic_init(struct aw86927_data *haptics)
+ {
+ 	int err;
+ 
++	if (aw86927_is_93x(haptics))
++		return aw8693x_haptic_init(haptics);
++
+ 	err = regmap_update_bits(haptics->regmap,
+ 				 AW86927_SYSCTRL4_REG,
+ 				 AW86927_SYSCTRL4_WAVDAT_MODE_MASK,
+@@ -622,33 +807,17 @@ static int aw86927_haptic_init(struct aw86927_data *haptics)
+ 	if (err)
+ 		return err;
+ 
+-	switch (haptics->model) {
+-	case AW86927:
+-		err = regmap_update_bits(haptics->regmap,
+-					 AW86927_PLAYCFG1_REG,
+-					 AW86927_PLAYCFG1_BST_VOUT_VREFSET_MASK,
+-					 FIELD_PREP(AW86927_PLAYCFG1_BST_VOUT_VREFSET_MASK,
+-						    AW86927_PLAYCFG1_BST_8500MV));
+-		if (err)
+-			return err;
+-		break;
+-	case AW86937:
+-	case AW86938:
+-		err = regmap_update_bits(haptics->regmap,
+-					 AW86938_PLAYCFG1_REG,
+-					 AW86938_PLAYCFG1_BST_VOUT_VREFSET_MASK,
+-					 FIELD_PREP(AW86938_PLAYCFG1_BST_VOUT_VREFSET_MASK,
+-						    AW86938_PLAYCFG1_BST_7000MV));
+-		if (err)
+-			return err;
+-		break;
+-	}
++	err = regmap_update_bits(haptics->regmap,
++				 AW86927_PLAYCFG1_REG,
++				 AW86927_PLAYCFG1_BST_VOUT_VREFSET_MASK,
++				 FIELD_PREP(AW86927_PLAYCFG1_BST_VOUT_VREFSET_MASK,
++					    AW86927_PLAYCFG1_BST_8500MV));
++	if (err)
++		return err;
+ 
+ 	err = regmap_update_bits(haptics->regmap,
+ 				 AW86927_PLAYCFG3_REG,
+-				 haptics->model == AW86927 ?
+-				 AW86927_PLAYCFG3_AUTO_BST_MASK :
+-				 AW8693X_PLAYCFG3_AUTO_BST_MASK, 0);
++				 AW86927_PLAYCFG3_AUTO_BST_MASK, 0);
+ 	if (err)
+ 		return err;
+ 
+@@ -669,6 +838,8 @@ static int aw86927_ram_init(struct aw86927_data *haptics)
+ 				 AW86927_SYSCTRL3_EN_RAMINIT_MASK,
+ 				 FIELD_PREP(AW86927_SYSCTRL3_EN_RAMINIT_MASK,
+ 					    AW86927_SYSCTRL3_EN_RAMINIT_ON));
++	if (err)
++		return err;
+ 
+ 	/* AW86938 wants a 1ms delay here */
+ 	usleep_range(1000, 1500);
+-- 
+2.56.1
+
