@@ -6,12 +6,13 @@
 # already sets the rest (PSTORE_RAM, FB_CORE, FRAMEBUFFER_CONSOLE,
 # ARM64_4K_PAGES, EFI off, UFS, SDHCI, pmic_glink).
 
-# The firmware leaves its watchdog running and nothing feeds it until this
-# driver probes. As a module (=m in the OnePlus fragment) it probes too late
-# and the device keeps resetting.
+# The firmware leaves a watchdog running and nothing feeds it until a driver
+# probes; as a module (=m in the OnePlus fragment) that is too late and the
+# device keeps resetting. Under Gunyah the APSS watchdog (qcom_wdt) is
+# emulated: its pets reach the hypervisor's watchdog, but its enable bit is
+# ignored, so it never bites a hung system. The board DT disables it (0236)
+# and qcom_scm registers the Gunyah watchdog instead.
 CONFIG_QCOM_WDT=y
-# Under Gunyah that APSS watchdog is emulated and never resets the SoC. The
-# board DT disables it (0236), so qcom_scm registers the hypervisor's watchdog.
 CONFIG_GUNYAH_WATCHDOG=y
 
 # The panel is the only console (no UART is wired out). It starts on the
