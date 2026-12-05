@@ -102,6 +102,10 @@ in {
       '';
     };
     boot.kernelPackages = pkgs.linuxPackagesFor kernel;
+    # With shared modules, modules.devname is on the /lib/modules mount, not in the
+    # generation where NixOS's condition looks: restore systemd's own condition
+    systemd.services.kmod-static-nodes.unitConfig.ConditionFileNotEmpty =
+      mkIf (cfg.kernel.modules == null) (lib.mkForce [ "" "/lib/modules/%v/modules.devname" ]);
     hardware.firmware = lib.optional (cfg.firmware != null) firmware;
     fileSystems."/" = {
       device = "/dev/disk/by-partlabel/${cfg.partlabel}";
