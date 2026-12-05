@@ -69,7 +69,9 @@ a guest kernel that is not signed for it.
 ## VMs from Linux (experimental)
 
 The Gunyah host driver is not in mainline Linux (the upstream series stopped in 2024). We carry the Android common
-kernel's driver on our kernel and run upstream crosvm built with `--features gunyah`. The results come from test
+kernel's driver on our kernel, starting from the backport in
+[ubuntu-galaxy-tab-s9-ultra](https://github.com/agcarbajo/ubuntu-galaxy-tab-s9-ultra) (Galaxy Tab S9 Ultra), and
+run upstream crosvm built with `--features gunyah`. The results come from test
 builds:
 
 | Guest | Result |
