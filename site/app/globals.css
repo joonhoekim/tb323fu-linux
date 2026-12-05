@@ -13,6 +13,11 @@
   --accent: #0b5cd5;
   --accent-hover: #0a4aab;
   --accent-soft: #e6effc;
+  --fig-line: #8c959f;
+  --fig-fill: #eaeef2;
+  --fig-accent-fill: #cfe0fb;
+  --fig-warm: #b45309;
+  --fig-warm-fill: #f6dfc4;
   --code-bg: #f3f5f7;
   --focus: #0b5cd5;
   --warn-bg: #fff6dc;
@@ -43,6 +48,11 @@
     --accent: #6ea8ff;
     --accent-hover: #9cc3ff;
     --accent-soft: #15233a;
+    --fig-line: #56606c;
+    --fig-fill: #1f252d;
+    --fig-accent-fill: #1a3152;
+    --fig-warm: #f0a35e;
+    --fig-warm-fill: #3d2b1a;
     --code-bg: #171b21;
     --focus: #6ea8ff;
     --warn-bg: #2a2410;
@@ -68,6 +78,11 @@
   --accent: #6ea8ff;
   --accent-hover: #9cc3ff;
   --accent-soft: #15233a;
+  --fig-line: #56606c;
+  --fig-fill: #1f252d;
+  --fig-accent-fill: #1a3152;
+  --fig-warm: #f0a35e;
+  --fig-warm-fill: #3d2b1a;
   --code-bg: #171b21;
   --focus: #6ea8ff;
   --warn-bg: #2a2410;
@@ -1031,4 +1046,26 @@ html[data-nav-hidden][data-toc-hidden] .doc {
   position: fixed;
   bottom: auto;
   transform: none;
+}
+
+/* figures from docs/figures/ (tools/figures/gen.py), inlined so they follow the theme */
+:root svg.fig {
+  --f-ink: var(--fg);
+  --f-muted: var(--fg-muted);
+  --f-paper: var(--bg);
+  --f-accent: var(--accent);
+  --f-line: var(--fig-line);
+  --f-fill: var(--fig-fill);
+  --f-accent-fill: var(--fig-accent-fill);
+  --f-warm: var(--fig-warm);
+  --f-warm-fill: var(--fig-warm-fill);
+}
+.fig-inline {
+  display: block;
+  margin: 1.25rem 0 1.5rem;
+}
+.fig-inline svg {
+  display: block;
+  width: 100%;
+  height: auto;
 }

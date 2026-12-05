@@ -19,6 +19,12 @@ Markdown references by relative path are copied to `public/_repo/` by `scripts/c
 `scripts/third-party-licenses.mjs` writes `public/third-party-licenses.txt` (the license files of the site's
 production dependencies, linked from the footer) before each build.
 
+Figures are SVG files in `docs/figures/`, written by [`tools/figures/gen.py`](../tools/figures/gen.py) (one function
+per figure under `tools/figures/figs/`; colours and fonts only in its `STYLE`). Documents use them as ordinary images,
+`![What it shows](figures/NAME.svg)`, so GitHub shows them too; the site inlines them so its light/dark toggle
+reaches their colours (`lib/figures.ts`, `svg.fig` in `app/globals.css`). Run the generator after changing a figure
+and commit the SVG.
+
 ## Develop
 
 Node.js 20.9 or newer (the workflow uses the current LTS).

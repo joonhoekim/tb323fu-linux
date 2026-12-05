@@ -18,6 +18,7 @@ import type { Root as MdRoot } from "mdast";
 import type { Root as HRoot, Element } from "hast";
 import { REPO_ROOT, githubUrl, withBase } from "./config";
 import { findDocByFile } from "./docs";
+import { figureFile } from "./figures";
 
 export interface TocItem {
   depth: 2 | 3;
@@ -104,6 +105,12 @@ function remarkRepo(opts: { file: string; meta: { title: string } }) {
   };
 }
 
+/** A figure from docs/figures/ behind an image source already rewritten to /_repo/..., inlined. */
+function inlineFigure(src: string): string | null {
+  const prefix = withBase("/_repo/");
+  return src.startsWith(prefix) ? figureFile(decodeURI(src.slice(prefix.length))) : null;
+}
+
 /** rehype: images and links inside raw HTML, permalink anchors, scrollable tables, the table of contents. */
 function rehypeSite(opts: { file: string; toc: TocItem[] }) {
   return (tree: HRoot) => {
@@ -111,6 +118,17 @@ function rehypeSite(opts: { file: string; toc: TocItem[] }) {
       const p = node.properties;
       if (node.tagName === "img" && typeof p.src === "string" && !p.src.startsWith(withBase("/"))) {
         p.src = rewriteImage(p.src, opts.file);
+      }
+      const figure = node.tagName === "img" && typeof p.src === "string" ? inlineFigure(p.src) : null;
+      if (figure && parent && typeof index === "number") {
+        const alt = typeof p.alt === "string" ? p.alt : "";
+        parent.children[index] = {
+          type: "element",
+          tagName: "span",
+          properties: { className: ["fig-inline"], role: "img", ariaLabel: alt },
+          children: [{ type: "raw", value: figure }],
+        };
+        return SKIP;
       }
       if (node.tagName === "img") {
         p.loading = "lazy";
@@ -209,7 +227,7 @@ export async function renderMarkdown(source: string, file: string, fallbackTitle
     })
     .use(rehypeSite, { file, toc })
     .use(rehypeFootnotePopovers)
-    .use(rehypeStringify)
+    .use(rehypeStringify, { allowDangerousHtml: true })
     .process(source);
   return { title: meta.title || fallbackTitle, html: String(processed), toc };
 }
