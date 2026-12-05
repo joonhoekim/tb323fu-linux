@@ -41,6 +41,9 @@ const DOCS_ORDER = [
   "install-macos",
   "install-manual",
   "after-install",
+  "uses",
+  "uses-desktops",
+  "uses-vms",
   "recovery",
   "firmware-updates",
   "helper",
@@ -50,7 +53,7 @@ const DOCS_ORDER = [
 ];
 
 /** docs/<parent>-<name>.md shown indented under docs/<parent>.md in the navigation. */
-const NAV_PARENTS = ["install", "helper"];
+const NAV_PARENTS = ["install", "helper", "uses"];
 
 /** Directory READMEs (and a few other source-tree pages) worth reading on the site, in navigation order. */
 const SOURCE_READMES = [
