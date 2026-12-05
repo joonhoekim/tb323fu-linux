@@ -16,7 +16,7 @@ def layers(f):
     for i, (name, note, fill, outline) in enumerate(top):
         f.box(m + i * (w + gap), 6, w, 26, name, note, fill, outline)
     f.box(m, 38, 240 - 2 * m, 26, "Gunyah", "Qualcomm's hypervisor, started by the firmware", "f-warm-fill")
-    f.box(m, 70, 240 - 2 * m, 20, "SM8850", "CPU cores, memory, GPU", "f-line")
+    f.box(m, 70, 240 - 2 * m, 20, "SM8850", "CPU cores, memory, GPU", "f-paper", "f-line")
 
 
 FIGURES = {"gunyah-layers": layers}
