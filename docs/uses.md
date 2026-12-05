@@ -5,7 +5,7 @@ page says what was tried on the TB323FU and what was not.
 
 | Page | What is in it |
 |---|---|
-| [Touch-friendly desktops](uses-desktops.md) | GNOME, Phosh, Plasma Mobile, GNOME Mobile, SteamOS's Gaming Mode, and subline, a touch-first desktop made on this tablet |
-| [Virtual machines (Gunyah)](uses-vms.md) | the hypervisor under Linux on this chip: its watchdog, virtual machines from Android, and an experimental Linux host with Debian, protected VMs, GPU and UEFI guests |
+| [Touch interfaces](uses-touch.md) | the touch shells and desktops checked on this tablet (GNOME, Phosh, Plasma Mobile, subline and others), more to try, and the parts any compositor can use (keyboard, rotation, gestures) |
+| [Virtual machines (Gunyah)](uses-vms.md) | what VMs on this chip are good for (another system next to yours, protected guests, kernel testing, 3D in the guest), what works from Android and from an experimental Linux host, and Gunyah's watchdog |
 
 What runs where also depends on the distribution: [Distributions](distros.md) lists what was checked on each.

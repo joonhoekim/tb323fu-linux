@@ -42,7 +42,7 @@ const DOCS_ORDER = [
   "install-manual",
   "after-install",
   "uses",
-  "uses-desktops",
+  "uses-touch",
   "uses-vms",
   "recovery",
   "firmware-updates",
