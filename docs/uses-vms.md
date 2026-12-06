@@ -5,7 +5,8 @@ memory and cores, started and stopped like an app. On this chip that comes from 
 The firmware starts Gunyah first, and Android or Linux run on top of it as its first VM. Gunyah can start more.
 
 This is not the KVM that a Linux PC uses (`/dev/kvm` never appears here, because Gunyah keeps the level that KVM
-needs). The VM tool is [crosvm](https://crosvm.dev/), the one Android and ChromeOS use, talking to Gunyah directly.
+needs; see [Why not KVM](#why-not-kvm)). The VM tool is [crosvm](https://crosvm.dev/), the one Android and
+ChromeOS use, talking to Gunyah directly.
 
 ## How it differs from a container or a VM on a PC
 
@@ -161,6 +162,31 @@ we did not run Setup. Instead we added `\Windows\System32\winpeshl.ini` to image
 `diskpart`, applies the image with `dism /Apply-Image` (for a split image:
 `/ImageFile:…\install.swm /SWMFile:…\install*.swm`), adds the drivers with `dism /Add-Driver` and makes the disk
 bootable with `bcdboot`.
+
+## Why not KVM
+
+On arm64, Linux runs VMs with KVM, which needs Linux to start at EL2, the CPU's hypervisor level. On this tablet
+Gunyah holds EL2 and Linux starts at EL1 (`CPU: All CPU(s) started at EL1` in the kernel log). Our release
+kernels leave KVM out; a kernel built with it only prints `kvm [1]: HYP mode not available`. Two ways around this
+have come up upstream:
+
+- **KVM on top of Gunyah.** A 2025 RFC from Linaro
+  ([Running Qualcomm's Gunyah Guests via KVM in EL1](https://lore.kernel.org/r/20250424141341.841734-1-karim.manaouil@linaro.org))
+  would have let `/dev/kvm` start Gunyah VMs. The KVM/arm64 maintainers turned it down. Oliver Upton said another
+  hypervisor should have its own kernel driver, as Microsoft's (`mshv`) does in mainline, and Marc Zyngier wrote
+  that "KVM is not a generic interface for random third party hypervisors" and that KVM on Qualcomm hardware needs
+  Linux booted at EL2. Qualcomm replied that it would instead revive its own driver
+  ([v17](https://lore.kernel.org/r/20240222-gunyah-v17-0-1e9da6763d38@quicinc.com), 2024) once the guest_memfd work
+  it was waiting for was merged; as of December 2026 it has not been posted again.
+- **Leaving Gunyah at boot.** On Qualcomm's IoT boards (the Dragonwing line) the firmware can be asked to stop
+  Gunyah and hand EL2 to the next stage. A U-Boot series applied to U-Boot's Snapdragon tree in October 2026
+  ([mach-snapdragon: Add early EL2 hypervisor switch support](https://lore.kernel.org/r/20261013110525.2465737-1-aswin.murugan@oss.qualcomm.com))
+  does this on the QCS9100, so what it boots can run at EL2. This tablet is not a Dragonwing board. In a test
+  kernel we made the same call at the kernel's entry point: SMC `0x02000121` with U-Boot's arguments, then its
+  64-bit form `0x42000121`. The firmware reports the call as available (`QCOM_SCM_INFO_IS_CALL_AVAIL`), but both
+  calls return an error (`0xffffffff80000001`) and Linux stays at EL1.
+
+So on this tablet, VMs from Linux use the Android common kernel's Gunyah driver (patches 0237-0239).
 
 ## The watchdog
 
