@@ -102,13 +102,27 @@ Results:
 | GPU, Vulkan (venus) and the native msm context | **do not work**: they map GPU memory into the guest at run time, and crosvm's Gunyah backend cannot remove a memory region (`unimplemented!()`) |
 | Display in a host Wayland window | the guest's 2D console shows. A 3D (virgl) picture stays black |
 | UEFI ([edk2-gunyah](https://github.com/Droid-VM/edk2-gunyah)) | boots a distribution's own GRUB and kernel, protected or not (protected needs the guest kernel option above) |
-| Windows 11 on Arm | boots to the desktop with [Droid-VM's crosvm](https://github.com/Droid-VM/crosvm) (below). Tested with 8 GB and 6 cores. With 8 cores a vCPU run returns `EBUSY` and crosvm exits |
+| Windows 11 on Arm | works, but is not for daily use (see below). Boots to the desktop with [Droid-VM's crosvm](https://github.com/Droid-VM/crosvm). Tested with 8 GB and 6 cores. With 8 cores a vCPU run returns `EBUSY` and crosvm exits |
 
 ### Windows 11 on Arm
 
+![Windows 11 on Arm in a Gunyah VM on the tablet, below the host's status bar: Task Manager lists six "Gunyah vCPU" processors and 8 GB of memory](images/tablet-windows11.jpg)
+
+It runs, but we do not recommend it for daily use:
+
+- **CPU.** The VM itself costs almost nothing: crosvm running an idle Debian VM with 8 GB and 6 cores used 0.1%
+  of one core. Windows is rarely idle, though. A few minutes after boot, mostly Defender and Windows Update kept
+  the guest at 22-35% of its six cores, about two of the tablet's eight cores (23-25% of the whole system, two
+  60 s measurements). At other moments the guest drops to 1%, as in the photo.
+- **Memory.** All of the VM's memory is shared with the guest and pinned when it starts (patch 0239): an
+  8 GB VM takes 8 GB of the tablet's RAM until it stops, even when Windows uses only 2.6 GB of it, as in the photo.
+- **Screen and input.** The screen is a framebuffer polled 10 times a second, so the Windows pointer trails the
+  tablet's pointer. Touch did not reach Windows through the VNC viewer, and there is no GPU acceleration: Windows
+  on Arm has no 3D driver for virtio-gpu.
+
 Upstream crosvm has no screen that Windows can drive. [Droid-VM's crosvm fork](https://github.com/Droid-VM/crosvm)
 (tested at `849e05f`) adds a simple framebuffer served over VNC; a VNC viewer on the tablet (for example
-`wlvncc 127.0.0.1 5900`) shows it with keyboard and touch input. The fork is built for Android and does not build
+`wlvncc 127.0.0.1 5900`) shows it with keyboard and mouse input. The fork is built for Android and does not build
 elsewhere as is. In outline, we built it with `--features gunyah,vnc,libaaudio_stub` (the stub stands in for
 Android's audio library) and these changes: `third_party/minijail` taken from upstream crosvm, a zero-filled placeholder for
 `hypervisor/src/gunyah/shim.bin`, `rand::rng()` replaced by `rand::thread_rng()` (rand 0.8), the VNC bridge
