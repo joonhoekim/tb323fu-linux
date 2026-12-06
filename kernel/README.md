@@ -73,8 +73,8 @@ git am /path/to/tb323fu-linux/kernel/patches/*.patch        # all of them, in or
 | `baldur-extra.fragment` | merged last: everyday devices and file systems (exFAT, NTFS, btrfs, game controllers, UAS, tethering), Waydroid's binderfs, MGLRU, zswap, BTF/kprobes/ftrace, and virtual devices for automated tests (vkms, dummy sound, dummy USB, vivid). Modules load only when used; the file lists what is built in |
 | `reference.config` | the full `.config` of a release kernel (its header names which), for comparison |
 
-The same fragments are also added to the tree by patch 0055 (`arch/arm64/configs/`). The copies here have
-`CONFIG_INITRAMFS_SOURCE` blanked — set it to your own initramfs (built with [`initramfs/build.sh`](initramfs/)); the version inside patch 0055 still names the path of the original build machine.
+Patch 0055 also adds the fragments to the tree (`arch/arm64/configs/`), as they were when it was written. The
+copies here are the current ones, and have `CONFIG_INITRAMFS_SOURCE` blanked — set it to your own initramfs (built with [`initramfs/build.sh`](initramfs/)); the version inside patch 0055 still names the path of the original build machine.
 
 <details>
 <summary>What <code>baldur-netfilter.fragment</code> enables</summary>
