@@ -50,14 +50,14 @@ own kernel, a full system that can break safely, or memory the host cannot read.
 - **Test kernels without rebooting.** A guest kernel boots and runs a test in about 5 seconds, so a kernel change can be tried, and a crash
   survived, without restarting the tablet.
 - **3D in the guest.** OpenGL apps in the guest run on the tablet's GPU, at about half the host's speed.
-- **Windows 11 on Arm** in a VM: not tried yet.
+- **Windows 11 on Arm** in a VM, with its desktop shown on the tablet's screen.
 
 ## Where it stands
 
 | From | State |
 |---|---|
 | **Android** (rooted) | works with Android's own crosvm, nothing to install. A Linux guest boots as a protected VM |
-| **Linux** | **experimental, not in the release kernel yet.** The host driver comes from Android's kernel. With it, Debian guests, protected guests, OpenGL in the guest and UEFI guests work |
+| **Linux** | **experimental.** Our kernel has the host driver (patches 0237-0239, in release kernels after `kernel-t70`); crosvm needs its Gunyah backend. Debian guests, protected guests, OpenGL in the guest, UEFI guests and Windows 11 (with a crosvm fork, see below) work |
 
 ## VMs from Android
 
@@ -68,21 +68,85 @@ a guest kernel that is not signed for it.
 
 ## VMs from Linux (experimental)
 
-The Gunyah host driver is not in mainline Linux (the upstream series stopped in 2024). We carry the Android common
-kernel's driver on our kernel, starting from the backport in
-[ubuntu-galaxy-tab-s9-ultra](https://github.com/agcarbajo/ubuntu-galaxy-tab-s9-ultra) (Galaxy Tab S9 Ultra), and
-run upstream crosvm built with `--features gunyah`. The results come from test
-builds:
+The Gunyah host driver is not in mainline Linux (the upstream series stopped in 2024). Our kernel carries the
+Android common kernel's driver from `android16-6.12`, the branch the tablet's Android kernel is built from (our first
+test builds used the `android14-6.1` driver, as backported by
+[ubuntu-galaxy-tab-s9-ultra](https://github.com/agcarbajo/ubuntu-galaxy-tab-s9-ultra) for the Galaxy Tab S9 Ultra).
+With this kernel, `/dev/gunyah` exists (root only).
+
+The VM tool is upstream crosvm built with its `gunyah` feature. On NixOS, this repository's flake has it
+(`nix build github:joonhoekim/tb323fu-linux#crosvm-gunyah`; it builds on the tablet). Elsewhere,
+build crosvm from source with `cargo build --release --features gunyah,virgl_renderer`.
+
+A Debian guest with a disk image, a network and a serial console in a file (as root):
+
+    crosvm run --disable-sandbox --hypervisor gunyah --mem 2048 --cpus 4 \
+        --serial type=file,path=console.log,hardware=serial,num=1,console,earlycon \
+        --block debian.raw \
+        --net host-ip=192.168.250.1,netmask=255.255.255.0,mac=52:54:00:12:34:56 \
+        --params "root=/dev/vda1 rw console=ttyS0" Image
+
+`Image` is an arm64 guest kernel with the virtio drivers built in. The network is a tap device with the host at
+192.168.250.1; give the guest an address in that subnet, and add NAT on the host for the internet. For a protected
+guest add `--protected-vm-without-firmware --no-balloon`. To boot a distribution's own GRUB and kernel instead, pass
+UEFI firmware ([edk2-gunyah](https://github.com/Droid-VM/edk2-gunyah), its `.fd` file) as the last argument in
+place of `Image` and drop `--params`. For OpenGL, add `--gpu backend=virglrenderer,context-types=virgl2,egl=true,gles=true,surfaceless=true`.
+
+Results:
 
 | Guest | Result |
 |---|---|
 | Debian 13 cloud image, virtio disk and network (NAT) | boots to SSH in about 4 s. CPU about 0.9× the host, memory bandwidth the same, disk writes about a third (one virtio queue). Up to 8 GB and 8 cores |
 | Protected VM (memory lent, not shared) | boots Debian. When the host touches guest memory it gets `SIGBUS`. The guest kernel needs `CONFIG_DMA_RESTRICTED_POOL=y`, and crosvm needs `--no-balloon` |
-| GPU, OpenGL through virgl | the guest sees `virgl (Adreno (TM) 840)`, OpenGL 4.3 / ES 3.2. glmark2 (7 scenes, 1280×720, off-screen): 952 in the guest, 2000 on the host |
-| GPU, Vulkan (venus) and the native msm context | **do not work**: they map GPU memory into the guest at run time, which this driver cannot do |
+| GPU, OpenGL through virgl | the guest sees `virgl (Adreno (TM) 840)`, OpenGL 4.3 / ES 3.2. glmark2 (7 scenes, 1280×720, off-screen): 1111 in the guest, 2000 on the host |
+| GPU, Vulkan (venus) and the native msm context | **do not work**: they map GPU memory into the guest at run time, and crosvm's Gunyah backend cannot remove a memory region (`unimplemented!()`) |
 | Display in a host Wayland window | the guest's 2D console shows. A 3D (virgl) picture stays black |
 | UEFI ([edk2-gunyah](https://github.com/Droid-VM/edk2-gunyah)) | boots a distribution's own GRUB and kernel, protected or not (protected needs the guest kernel option above) |
-| Windows 11 on Arm | not tried yet |
+| Windows 11 on Arm | boots to the desktop with [Droid-VM's crosvm](https://github.com/Droid-VM/crosvm) (below). Tested with 8 GB and 6 cores. With 8 cores a vCPU run returns `EBUSY` and crosvm exits |
+
+### Windows 11 on Arm
+
+Upstream crosvm has no screen that Windows can drive. [Droid-VM's crosvm fork](https://github.com/Droid-VM/crosvm)
+(tested at `849e05f`) adds a simple framebuffer served over VNC; a VNC viewer on the tablet (for example
+`wlvncc 127.0.0.1 5900`) shows it with keyboard and touch input. The fork is built for Android and does not build
+elsewhere as is. In outline, we built it with `--features gunyah,vnc,libaaudio_stub` (the stub stands in for
+Android's audio library) and these changes: `third_party/minijail` taken from upstream crosvm, a zero-filled placeholder for
+`hypervisor/src/gunyah/shim.bin`, `rand::rng()` replaced by `rand::thread_rng()` (rand 0.8), the VNC bridge
+(`gpu_display/src/vnc_server_bridge.c` and `vnc_h264_rfb.c`) compiled from `gpu_display/build.rs` with
+libvncserver linked, the guest device tree's `rm-rpc` node (used by the fork's shim only) left out, and
+`no-timer-wakeups` set on its `vcpus` node, as upstream crosvm does.
+
+What the fork needs on this tablet:
+
+- `GUNYAH_LOWMEM_FENCE=0` in crosvm's environment. Otherwise the fork reserves guest memory at `0x40000000`, and
+  the resource manager refuses to start the VM.
+- [edk2-gunyah](https://github.com/Droid-VM/edk2-gunyah) built with `-D PCI_CAM_MODE=FALSE`, because the fork
+  declares an ECAM PCI host (`edk2-gunyah-ecam.fd` in the command below). The default build finds no boot device.
+- A DHCP server on the tap device (for example dnsmasq). crosvm needs `mac=` with `host-ip=`, but the fork
+  applies it to the host side of the tap, so the guest's address cannot be pinned by MAC.
+- In Windows: the virtio storage, network and input drivers (virtio-win), and Modern Standby off
+  (DWORD `PlatformAoAcOverride` = 0 in `HKLM\SYSTEM\CurrentControlSet\Control\Power`), or the screen goes black
+  once Windows idles.
+
+Windows from an installed disk image, with 8 GB and 6 cores (as root; `crosvm` here is the fork's binary, and
+`edk2-gunyah-ecam.fd` the edk2 build described above):
+
+    GUNYAH_LOWMEM_FENCE=0 crosvm run --disable-sandbox --no-balloon --hypervisor gunyah --mem 8192 --cpus 6 \
+        --block windows.raw \
+        --net host-ip=192.168.250.1,netmask=255.255.255.0,mac=52:54:00:12:34:56 \
+        --simplefb width=1280,height=720,poll-hz=10 \
+        --vnc-server host=127.0.0.1,port=5900,screen=simplefb \
+        edk2-gunyah-ecam.fd
+
+To install, start with an empty `windows.raw` (`truncate -s 64G windows.raw`) and run the command above with
+`--block installer.raw,ro=true` added after it. `installer.raw` is a FAT32 disk image we made holding the files of
+the Windows ISO (`install.wim` split into `.swm` files by `wimlib-imagex split`, as FAT32 holds files only up to
+4 GB) and the virtio-win drivers. Windows Setup would not use the storage driver even after `drvload` loaded it, so
+we did not run Setup. Instead we added `\Windows\System32\winpeshl.ini` to image 2 of `sources/boot.wim` (with
+`wimlib-imagex update`); it starts a script that loads the driver with `drvload`, partitions `windows.raw` with
+`diskpart`, applies the image with `dism /Apply-Image` (for a split image:
+`/ImageFile:…\install.swm /SWMFile:…\install*.swm`), adds the drivers with `dism /Add-Driver` and makes the disk
+bootable with `bcdboot`.
 
 ## The watchdog
 

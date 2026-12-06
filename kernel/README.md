@@ -26,6 +26,7 @@ The series by subsystem. Origin, author and status of each patch: [PROVENANCE.md
 | Remoteproc and QRTR | 0114 (QRTR name service; the modem) |
 | Input, haptics, LEDs | 0025-0027, 0053 (NT36536 touch and pen), 0143, 0145, 0146, 0153 (Tab Pen Plus report formats, pressure range, tilt axes), 0217-0222 (AW86937 haptics), 0048, 0154 (AW22127 LED ring: color effects, zones, LED current) |
 | Storage | 0012 (UFS) |
+| Virtual machines (Gunyah host) | 0237 (`/dev/gunyah` from the Android common kernel), 0239 (VMs with shared, not lent, memory), 0238 (large ones) |
 | Board device tree, config, boot | 0236 (the Gunyah watchdog in place of the emulated APSS one, which never resets the SoC), 0230 (the DCC TPDM marked failed: reading its ID hangs boot on newer firmware), 0054 (board DTs), 0055 (config fragments), 0148 (no `no_console_suspend`), 0156 (dwc3 glue built in), 0214 (system clock not set from the PMIC RTC), 0011 (defconfig fragment), 0021 (built-in DTB), 0022 (boot progress marks, debug) |
 
 The **Status** column of PROVENANCE.md says where a patch stands upstream:
@@ -35,6 +36,7 @@ The **Status** column of PROVENANCE.md says where a patch stands upstream:
 | upstream, upstream (linux-next), upstream (queued for v7.4) | already merged upstream or queued in a maintainer tree; carried until the base includes it |
 | pending upstream | someone else's series on the mailing list, not merged yet |
 | community, not upstream | from a community tree ([kaanapali-mainline](https://github.com/kaanapali-mainline/linux), [infiniti-mainline](https://github.com/infiniti-mainline/linux)), not posted upstream |
+| Android common kernel, not upstream | from the [Android common kernel](https://android.googlesource.com/kernel/common/), whose driver was not merged upstream |
 | sent upstream, upstream vN | this project's patch, posted to the mailing list (date, version and review state in the column) |
 | upstream candidate | this project's patch, written to be sent but not posted yet |
 | local | this project's patch, specific to this board or not ready for upstream |

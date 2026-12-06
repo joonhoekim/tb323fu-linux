@@ -11,3 +11,6 @@
 ^serial\|(\./)?kernel/initramfs/init:[0-9]+:.*"baldur-0001"
 # a battmgr struct field name in patch context (not a device identifier)
 ^serial\|kernel/patches/[^:]*:[0-9]+:.*char s.rial_number\[BATTMGR_STRING_LEN\];
+# the example VM tap network and guest MAC in docs/uses-vms.md (made-up, locally administered)
+^ip\|(\./)?docs/uses-vms\.md:[0-9]+:.*192\.168\.250\.[0-9]+
+^mac\|(\./)?docs/uses-vms\.md:[0-9]+:.*52:54:00:12:34:5[6]

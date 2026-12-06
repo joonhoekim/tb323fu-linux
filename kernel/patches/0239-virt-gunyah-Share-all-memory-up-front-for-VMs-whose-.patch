@@ -1,0 +1,72 @@
+From 4fc5a15d3f4e54769d494f88e0108de5221c09b7 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Sun, 6 Dec 2026 14:49:12 +0900
+Subject: [PATCH] virt: gunyah: Share all memory up front for VMs whose memory
+ is not lent
+
+The resource manager of the Kaanapali firmware accepts the demand-paged
+regions of a VM whose memory is shared, then refuses VM_INIT with
+RM_ERROR_NOMEM; with lent memory the same sequence works. When the
+binding which holds the dtb is not lent, send the VM down the path used
+for resource managers without demand paging: the config image parcel
+covers that whole binding, and all of the VM's memory is shared before
+the VM is initialized.
+
+The driver cannot tell which resource managers have this limitation, so
+such VMs now have all of their memory shared and pinned up front even
+where it could be paged on demand. VMs with lent memory are unchanged.
+
+Signed-off-by: Joonhoe Kim <26rote@gmail.com>
+---
+ drivers/virt/gunyah/vm_mgr.c | 25 +++++++++++++------------
+ 1 file changed, 13 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/virt/gunyah/vm_mgr.c b/drivers/virt/gunyah/vm_mgr.c
+index 4d8a530b2e48e..bca70a92b0d11 100644
+--- a/drivers/virt/gunyah/vm_mgr.c
++++ b/drivers/virt/gunyah/vm_mgr.c
+@@ -112,6 +112,7 @@ static struct gunyah_auth_vm_mgr_ops generic_no_demand_paging_vm_ops;
+ static int gunyah_generic_pre_vm_configure(struct gunyah_vm *ghvm)
+ {
+ 	struct gunyah_vm_binding *b;
++	bool demand_paging;
+ 
+ 	/*
+ 	 * VMs use dtb mem parcel as the config image parcel as they
+@@ -127,21 +128,21 @@ static int gunyah_generic_pre_vm_configure(struct gunyah_vm *ghvm)
+ 	 * private memory than that parcel holds, so the parcel has to be
+ 	 * the whole binding which contains the dtb.
+ 	 */
+-	if (!gunyah_rm_has_demand_paging(ghvm->rm, ghvm->vmid)) {
+-		down_read(&ghvm->bindings_lock);
+-		b = mtree_load(&ghvm->bindings, ghvm->config_image.parcel.start);
+-		if (b) {
+-			ghvm->config_image.parcel.start =
+-				gunyah_gpa_to_gfn(b->guest_phys_addr);
+-			ghvm->config_image.parcel.pages =
+-				gunyah_gpa_to_gfn(b->size);
+-		}
+-		up_read(&ghvm->bindings_lock);
+-		if (!b)
++	demand_paging = gunyah_rm_has_demand_paging(ghvm->rm, ghvm->vmid);
++	down_read(&ghvm->bindings_lock);
++	b = mtree_load(&ghvm->bindings, ghvm->config_image.parcel.start);
++	/* Shared memory is not demand paged: some resource managers fail VM_INIT for it. */
++	if (!demand_paging || (b && b->share_type != VM_MEM_LEND)) {
++		if (!b) {
++			up_read(&ghvm->bindings_lock);
+ 			return -ENOENT;
+-
++		}
++		ghvm->config_image.parcel.start =
++			gunyah_gpa_to_gfn(b->guest_phys_addr);
++		ghvm->config_image.parcel.pages = gunyah_gpa_to_gfn(b->size);
+ 		ghvm->auth_vm_mgr_ops = &generic_no_demand_paging_vm_ops;
+ 	}
++	up_read(&ghvm->bindings_lock);
+ 
+ 	ghvm->config_image.image_offset = 0;
+ 	ghvm->config_image.image_size = 0;
+-- 
+2.53.0
+
