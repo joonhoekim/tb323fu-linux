@@ -93,7 +93,7 @@ or listening while a script drives the feature. After a large kernel rebase the 
 | Proximity | ✅ | verified | |
 | Compass | ✅ | verified | relative rotation is right; the absolute heading is about 30° off compared with a phone, and Android's map apps are off too ([Device limits](#device-limits-same-on-android)). GNOME's sensor proxy only lets authorized clients read it |
 | Gyroscope, SAR | — | untested | behind the sensor hub, not wired to iio-sensor-proxy |
-| Hall sensor (cover) | ❓ | verified | needs the original folio case |
+| Hall sensor (cover) | ✅ | verified | a lid switch (`SW_LID`, patch 0246): closing the original folio case suspends the tablet and opening it wakes it, reported by a user in [#77](https://github.com/joonhoekim/tb323fu-linux/pull/77); a loose magnet did not trigger it here. Suspending on close is logind's `HandleLidSwitch` (default `suspend`; ignored while an external display is connected). The cover wakes the tablet on both edges, so closing it while asleep wakes it once and logind suspends it again |
 | GNSS / GPS | — | verified | the modem, location service and a location session run, but no satellites are ever seen; Android gets no GPS fix either, most likely no antenna ([Device limits](#device-limits-same-on-android)) |
 | Modem (MPSS) | 🟡 | verified | boots and stays up when rmtfs and tqftpserv start before it; if its initialization stalls, the SoC firmware resets the whole tablet. Kept off (rmtfs and tqftpserv masked): no cellular, no usable GNSS |
 | Thermal throttling | ✅ | verified | CPU (95 °C) and GPU (105 °C) chip limits, plus board-temperature steps from 43 °C following Android's policy |
@@ -103,7 +103,7 @@ or listening while a script drives the feature. After a large kernel rebase the 
 | Suspend (s2idle) and resume | 🟡 | verified | works across repeated cycles with Wi-Fi, sensors, sound, USB, storage and video decode back each time[^suspend]; suspend still uses the CPU cluster idle state that runtime idle leaves out (next row) |
 | Deep sleep (CX / DDR power collapse) | ✅ | verified | |
 | CPU cluster idle state in runtime idle | 🟡 | verified | left out by default since patch 0118, because with it the tablet reset when idle; the cause is not fixed. Switch at run time with `/sys/module/cpuidle_psci_domain/parameters/allow_cluster_off` (1 = allowed). Release kernels since t38 run with it refused[^cluster] |
-| Wake sources | ✅ | verified | power key, RTC; USB wake off by default |
+| Wake sources | ✅ | verified | power key, RTC, the folio cover (Hall sensor row); USB wake off by default |
 
 ## USB, storage, other
 
