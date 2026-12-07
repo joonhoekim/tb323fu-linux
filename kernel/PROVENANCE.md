@@ -254,6 +254,7 @@ column names the source; see that tree's history for the individual authors.
 | `0241` | dt-bindings: input: awinic,aw86927: document boost voltage and resonant frequency | Zeknes | this project | local | `9fc4b2ff9fe12051` |
 | `0242` | Input: aw86927 - add AW86937 analog init and DT boost voltage | Zeknes | this project | local | `45076e9333b53d7d` |
 | `0243` | Input: aw86927 - add 170 Hz waveform bank, optional RAM firmware and native FF | Zeknes | this project | local | `74e5172bc570a031` |
+| `0244` | arm64: dts: qcom: baldur: configure AW86937 boost voltage and 170 Hz LRA | Zeknes | this project | local | `492715b41d6489f0` |
 
 [^0019-ours]: Replaces this project's own [0019](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t63/kernel/patches/0019-arm64-dts-qcom-kaanapali-add-the-second-DSI-controll.patch) (up to `kernel-t63`), which added the same two nodes but did not feed the PHY clocks to the display clock controller.
 [^0230-v1]: The first version in `kernel-t70`, [0230](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t70/kernel/patches/0230-arm64-dts-qcom-kaanapali-give-the-DCC-TPDM-a-fixed-p.patch) by the reporter, gave the TPDM a fixed peripheral ID; upstream review pointed out that the ID was invented, so the node is now marked failed.

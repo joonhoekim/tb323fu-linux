@@ -24,7 +24,7 @@ The series by subsystem. Origin, author and status of each patch: [PROVENANCE.md
 | Clocks and power domains | 0046, 0072, 0073, 0103 |
 | Wi-Fi, Bluetooth, PCIe | 0024, 0058, 0113, 0209, 0210 (ath12k; 0209-0210: a fixed permanent MAC address), 0030, 0130 (Bluetooth), 0049, 0056 (PCIe), 0078 |
 | Remoteproc and QRTR | 0114 (QRTR name service; the modem) |
-| Input, haptics, LEDs | 0025-0027, 0053 (NT36536 touch and pen), 0143, 0145, 0146, 0153 (Tab Pen Plus report formats, pressure range, tilt axes), 0217-0222, 0240-0243 (AW86937 haptics: AUTO_BST/VBAT fix, AW86937 analog init and DT boost voltage, 170 Hz waveform bank and native one-shot FF), 0048, 0154 (AW22127 LED ring: color effects, zones, LED current) |
+| Input, haptics, LEDs | 0025-0027, 0053 (NT36536 touch and pen), 0143, 0145, 0146, 0153 (Tab Pen Plus report formats, pressure range, tilt axes), 0217-0222, 0240-0244 (AW86937 haptics: AUTO_BST/VBAT fix, DT boost voltage and 170 Hz LRA, AW86937 analog init, 170 Hz waveform bank and native one-shot FF, board DT), 0048, 0154 (AW22127 LED ring: color effects, zones, LED current) |
 | Storage | 0012 (UFS) |
 | Virtual machines (Gunyah host) | 0237 (`/dev/gunyah` from the Android common kernel), 0239 (VMs with shared, not lent, memory), 0238 (large ones) |
 | Board device tree, config, boot | 0236 (the Gunyah watchdog in place of the emulated APSS one, which never resets the SoC), 0230 (the DCC TPDM marked failed: reading its ID hangs boot on newer firmware), 0054 (board DTs), 0055 (config fragments), 0148 (no `no_console_suspend`), 0156 (dwc3 glue built in), 0214 (system clock not set from the PMIC RTC), 0011 (defconfig fragment), 0021 (built-in DTB), 0022 (boot progress marks, debug) |
