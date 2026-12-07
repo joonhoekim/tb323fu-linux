@@ -1,4 +1,4 @@
-From 8f444526eed67764399a03ce0478eab43bfcd8bc Mon Sep 17 00:00:00 2001
+From c6d3dd6ae65066651a865e940f1a8fc427d7b886 Mon Sep 17 00:00:00 2001
 From: Zeknes <zeknes@163.com>
 Date: Mon, 7 Dec 2026 11:38:46 +0800
 Subject: [PATCH] Input: nt36536 - add double-tap-to-wake (DT2W) via
@@ -39,11 +39,12 @@ KEY_WAKEUP is reported on a separate small input device
 a key on the touchscreen makes udev set ID_INPUT_KEY=1 on it, and
 libinput then treats the touchscreen as a keyboard as well.
 
-nvt_pm_suspend() is the single reconciliation point for a power/wakeup
-change made while the display is off: it arms (0x13, enable_irq_wake(),
-IRQ on) or fully disarms (disable_irq_wake(), 0x11, IRQ off) as
-device_may_wakeup() now says, in both directions. The IRQ is switched
-only after ts->lock is dropped, because nvt_irq_enable(false) waits for
+A power/wakeup change made while the display is off is handled in
+nvt_pm_suspend() in one direction only: disabling disarms
+(disable_irq_wake(), 0x11, IRQ off). Enabling takes effect the next time
+the display goes off, because the chip does not take the wake gesture
+command once it is in deep sleep. The IRQ is switched off only after
+ts->lock is dropped, because nvt_irq_enable(false) waits for
 nvt_ts_work_func(), which takes ts->lock.
 
 Two things change for users who never enable power/wakeup: the touch now
@@ -55,15 +56,16 @@ unprepare(), so the touch IC stays out of reset while the panel is off.
 Signed-off-by: Zeknes <zeknes@163.com>
 [Joonhoe: no panel keep_powered request, the panel leaves reset alone;
  IRQ off from panel_prepared until resume when armed; wakeup hold only
- after a valid double click; checksum mismatch logged at debug level]
+ after a valid double click; checksum mismatch logged at debug level;
+ deep sleep also sent with wakeup off; no arming from deep sleep]
 Signed-off-by: Joonhoe Kim <26rote@gmail.com>
 ---
- drivers/input/touchscreen/nt36536/nt36xxx.c | 247 +++++++++++++++++++-
+ drivers/input/touchscreen/nt36536/nt36xxx.c | 228 +++++++++++++++++++-
  drivers/input/touchscreen/nt36536/nt36xxx.h |  19 ++
- 2 files changed, 258 insertions(+), 8 deletions(-)
+ 2 files changed, 239 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/input/touchscreen/nt36536/nt36xxx.c b/drivers/input/touchscreen/nt36536/nt36xxx.c
-index b4a8defa6..c84c47e4b 100644
+index b4a8defa6b323..be4bd3098d33d 100644
 --- a/drivers/input/touchscreen/nt36536/nt36xxx.c
 +++ b/drivers/input/touchscreen/nt36536/nt36xxx.c
 @@ -50,6 +50,103 @@ uint32_t SPI_RD_FAST_ADDR = 0;	//read from dtsi
@@ -333,7 +335,7 @@ index b4a8defa6..c84c47e4b 100644
 -	buf[0] = EVENT_MAP_HOST_CMD;
 -	buf[1] = 0x11;
 +	/* a failed arm leaves the chip in deep sleep: it must not interrupt */
-+	irq_off = wake && nvt_ts_set_wake_gesture(ts, wake);
++	irq_off = nvt_ts_set_wake_gesture(ts, wake) != 0;
 +
  	mutex_unlock(&ts->lock);
  
@@ -397,43 +399,23 @@ index b4a8defa6..c84c47e4b 100644
  	.panel_unpreparing = panel_unpreparing,
  };
  #endif
-@@ -1767,9 +1961,46 @@ MODULE_DEVICE_TABLE(of, nvt_match_table);
- #ifdef CONFIG_PM
+@@ -1768,8 +1962,26 @@ MODULE_DEVICE_TABLE(of, nvt_match_table);
  static int nvt_pm_suspend(struct device *dev)
  {
-+	bool irq_off = false;
-+
  	NVT_LOG("system enters into pm_suspend");
 +
 +	/*
-+	 * userspace may have written power/wakeup after the display went off,
-+	 * i.e. after nvt_ts_suspend() ran, so bring the armed state back in
-+	 * line with device_may_wakeup() before the system suspends. Arming
-+	 * also turns the IRQ back on; disarming turns it off, which has to
-+	 * wait until ts->lock is dropped because nvt_irq_enable(false) waits
-+	 * for nvt_ts_work_func() and that takes ts->lock.
++	 * power/wakeup was disabled after the display went off: disarm. The
++	 * other direction waits for the next display off, the chip does not
++	 * take the wake gesture command once it is in deep sleep.
 +	 */
-+	if (!bTouchIsAwake) {
-+		bool wake = device_may_wakeup(dev) && ts->client->irq > 0;
++	if (!bTouchIsAwake && ts->irq_wake_enabled && !device_may_wakeup(dev)) {
++		mutex_lock(&ts->lock);
++		nvt_ts_set_wake_gesture(ts, false);
++		mutex_unlock(&ts->lock);
 +
-+		/*
-+		 * irq_wake_enabled, not wakeup_armed, is the state to compare
-+		 * with: panel_prepared() clears wakeup_armed while the display
-+		 * comes back on, and that must not look like a disarm to do.
-+		 */
-+		if (wake != ts->irq_wake_enabled) {
-+			int ret;
-+
-+			mutex_lock(&ts->lock);
-+			ret = nvt_ts_set_wake_gesture(ts, wake);
-+			if (wake && !ret)
-+				nvt_irq_enable(true);
-+			irq_off = !wake || ret;
-+			mutex_unlock(&ts->lock);
-+
-+			if (irq_off)
-+				nvt_irq_enable(false);
-+		}
++		/* waits for nvt_ts_work_func(), which takes ts->lock */
++		nvt_irq_enable(false);
 +	}
 +
 +	mutex_lock(&ts->lock);
@@ -445,7 +427,7 @@ index b4a8defa6..c84c47e4b 100644
  	return 0;
  }
 diff --git a/drivers/input/touchscreen/nt36536/nt36xxx.h b/drivers/input/touchscreen/nt36536/nt36xxx.h
-index d7e793e79..daf3220a3 100644
+index d7e793e79dc5a..daf3220a3980b 100644
 --- a/drivers/input/touchscreen/nt36536/nt36xxx.h
 +++ b/drivers/input/touchscreen/nt36536/nt36xxx.h
 @@ -64,6 +64,13 @@
@@ -495,6 +477,3 @@ index d7e793e79..daf3220a3 100644
  typedef enum {
      EVENT_MAP_HOST_CMD                      = 0x50,
      EVENT_MAP_HANDSHAKING_or_SUB_CMD_BYTE   = 0x51,
--- 
-2.56.1
-
