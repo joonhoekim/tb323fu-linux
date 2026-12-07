@@ -183,6 +183,11 @@ shells through `/etc/profile.d/tb323fu-mesa.sh`; applications started after the 
 is **on trial**: without **Keep**, the third start switches back to the distribution's Mesa (and says which version
 failed). **Rollback** goes back to the previously installed version.
 
+**On NixOS** the release under `/var/lib/tb323fu/mesa` cannot load (its libraries are looked up in `/usr/lib`), so
+the channel does nothing there. Use the flake instead: `services.tb323fu.mesa.enable = true;` sets the same loader
+variables to the package `tb323fu-mesa`, the same release binaries with their library paths set for NixOS. The
+version is the one the flake pins; `nix flake update tb323fu-linux` and a rebuild move to a newer one.
+
 **One command** with either driver, whatever the session setting: `tb323fu-mesa run COMMAND` (the port's) and
 `tb323fu-mesa distro COMMAND` (the distribution's), for comparing or for one application that misbehaves.
 

@@ -22,6 +22,9 @@
         tb323fu-helper-gnome = pkgs.callPackage ./packaging/nix/extension.nix { src = self; };
         crosvm-gunyah = pkgs.callPackage ./packaging/nix/crosvm-gunyah.nix { };
         default = tb323fu-helper;
+      } // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isAarch64 {
+        # the project's Mesa release for the Adreno 840 (prebuilt)
+        tb323fu-mesa = pkgs.callPackage ./packaging/nix/mesa.nix { };
       });
 
       # services.tb323fu (platform files, helper, settings app, extension)
