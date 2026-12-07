@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /*
- * TB323FU ("baldur"): volume keys.
+ * TB323FU ("baldur"): volume keys and magnetic folio cover lid switch.
  *
  * The same wiring as kaanapali-mtp.dts, and what the vendor DT says:
  * volume up on tlmm gpio101 (active low, pulled up), volume down on the
- * PMK8850 RESIN input. The power key (pwrkey) is already on.
+ * PMK8850 RESIN input, and the BU52053NVX Hall lid switch on tlmm gpio65
+ * (active low, externally pulled up on L1B_E0, PDC wake pin 107).
+ * The power key (pwrkey) is already on.
  * Needs <dt-bindings/input/linux-event-codes.h>.
  */
 
@@ -12,7 +14,7 @@
 	gpio-keys {
 		compatible = "gpio-keys";
 
-		pinctrl-0 = <&key_vol_up_default>;
+		pinctrl-0 = <&key_vol_up_default>, <&hall_int_n_default>;
 		pinctrl-names = "default";
 
 		key-volume-up {
@@ -23,10 +25,26 @@
 			linux,can-disable;
 			wakeup-source;
 		};
+
+		switch-lid {
+			label = "Lid";
+			gpios = <&tlmm 65 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_LID>;
+			debounce-interval = <50>;
+			wakeup-source;
+		};
 	};
 };
 
 &tlmm {
+	hall_int_n_default: hall-int-n-default-state {
+		pins = "gpio65";
+		function = "gpio";
+		output-disable;
+		bias-disable;
+	};
+
 	key_vol_up_default: key-vol-up-default-state {
 		pins = "gpio101";
 		function = "gpio";
@@ -39,4 +57,9 @@
 	linux,code = <KEY_VOLUMEDOWN>;
 
 	status = "okay";
+};
+
+/* Hall switch VDDIO (L1B_E0); gpio-keys has no supply property */
+&vreg_l1b_1p8 {
+	regulator-always-on;
 };

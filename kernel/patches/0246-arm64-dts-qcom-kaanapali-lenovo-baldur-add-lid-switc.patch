@@ -1,0 +1,119 @@
+From a5353f4be19f62a102908e03959065804ca97eec Mon Sep 17 00:00:00 2001
+From: Zeknes <zeknes@163.com>
+Date: Mon, 7 Dec 2026 11:34:51 +0800
+Subject: [PATCH] arm64: dts: qcom: kaanapali-lenovo-baldur: add lid switch on
+ GPIO 65
+
+Add the Lenovo Legion Tab Y700 5th Gen (TB323FU) magnetic folio cover
+Hall switch (ROHM BU52053NVX) as a gpio-keys SW_LID switch on TLMM
+GPIO 65 (active-low, externally pulled up on PMH0101 LDO1):
+
+- Declare vreg_l1b_1p8 (pmh0101 ldo1, 1.8 V, AUTO/LPM) in
+  baldur-regulators.dtsi and mark it regulator-always-on in
+  baldur-keys.dtsi so the Hall switch VDDIO rail (L1B_E0) stays powered
+  across s2idle suspend without an active ADSP SSC client.
+- Add switch-lid under gpio-keys in baldur-keys.dtsi with EV_SW /
+  SW_LID, 50 ms debounce, and wakeup-source (TLMM GPIO 65 maps to PDC
+  wake pin 107). Omit wakeup-event-action because Kaanapali PDC v3.2
+  triggers a spurious wake when edge polarity is reconfigured while
+  GPIO 65 is HIGH during suspend, and dual-edge wake also allows
+  closing the folio cover while already asleep to report the lid state
+  change.
+- Configure TLMM GPIO 65 via hall_int_n_default (output-disable,
+  bias-disable) and attach it to gpio-keys pinctrl-0.
+
+Signed-off-by: Zeknes <zeknes@163.com>
+---
+ arch/arm64/boot/dts/qcom/baldur-keys.dtsi     | 29 +++++++++++++++++--
+ .../boot/dts/qcom/baldur-regulators.dtsi      | 11 +++++++
+ 2 files changed, 37 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/baldur-keys.dtsi b/arch/arm64/boot/dts/qcom/baldur-keys.dtsi
+index 7706431c9..b1e873f65 100644
+--- a/arch/arm64/boot/dts/qcom/baldur-keys.dtsi
++++ b/arch/arm64/boot/dts/qcom/baldur-keys.dtsi
+@@ -1,10 +1,12 @@
+ // SPDX-License-Identifier: BSD-3-Clause
+ /*
+- * TB323FU ("baldur"): volume keys.
++ * TB323FU ("baldur"): volume keys and magnetic folio cover lid switch.
+  *
+  * The same wiring as kaanapali-mtp.dts, and what the vendor DT says:
+  * volume up on tlmm gpio101 (active low, pulled up), volume down on the
+- * PMK8850 RESIN input. The power key (pwrkey) is already on.
++ * PMK8850 RESIN input, and the BU52053NVX Hall lid switch on tlmm gpio65
++ * (active low, externally pulled up on L1B_E0, PDC wake pin 107).
++ * The power key (pwrkey) is already on.
+  * Needs <dt-bindings/input/linux-event-codes.h>.
+  */
+ 
+@@ -12,7 +14,7 @@ / {
+ 	gpio-keys {
+ 		compatible = "gpio-keys";
+ 
+-		pinctrl-0 = <&key_vol_up_default>;
++		pinctrl-0 = <&key_vol_up_default>, <&hall_int_n_default>;
+ 		pinctrl-names = "default";
+ 
+ 		key-volume-up {
+@@ -23,10 +25,26 @@ key-volume-up {
+ 			linux,can-disable;
+ 			wakeup-source;
+ 		};
++
++		switch-lid {
++			label = "Lid";
++			gpios = <&tlmm 65 GPIO_ACTIVE_LOW>;
++			linux,input-type = <EV_SW>;
++			linux,code = <SW_LID>;
++			debounce-interval = <50>;
++			wakeup-source;
++		};
+ 	};
+ };
+ 
+ &tlmm {
++	hall_int_n_default: hall-int-n-default-state {
++		pins = "gpio65";
++		function = "gpio";
++		output-disable;
++		bias-disable;
++	};
++
+ 	key_vol_up_default: key-vol-up-default-state {
+ 		pins = "gpio101";
+ 		function = "gpio";
+@@ -40,3 +58,8 @@ &pon_resin {
+ 
+ 	status = "okay";
+ };
++
++/* Hall switch VDDIO (L1B_E0); gpio-keys has no supply property */
++&vreg_l1b_1p8 {
++	regulator-always-on;
++};
+diff --git a/arch/arm64/boot/dts/qcom/baldur-regulators.dtsi b/arch/arm64/boot/dts/qcom/baldur-regulators.dtsi
+index 57936e652..b0881ee6e 100644
+--- a/arch/arm64/boot/dts/qcom/baldur-regulators.dtsi
++++ b/arch/arm64/boot/dts/qcom/baldur-regulators.dtsi
+@@ -13,6 +13,17 @@ regulators-0 {
+ 		compatible = "qcom,pmh0101-rpmh-regulators";
+ 		qcom,pmic-id = "B_E0";
+ 
++		/* Hall switch VDDIO (vendor pmh0101_l1, L1B_E0) */
++		vreg_l1b_1p8: ldo1 {
++			regulator-name = "vreg_l1b_1p8";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
++			regulator-allow-set-load;
++			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
++						   RPMH_REGULATOR_MODE_AUTO>;
++		};
++
+ 		/* touch AVDD switch */
+ 		vreg_l4b_1p8: ldo4 {
+ 			regulator-name = "vreg_l4b_1p8";
+-- 
+2.56.1
+
