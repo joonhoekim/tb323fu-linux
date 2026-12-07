@@ -18,9 +18,9 @@ drivers use), drivers=vulkan,opencl, then one "file SHA256 MODE SIZE PATH" per f
 relative (lib/... or share/...). The helper unpacks the tree into its own version directory
 under /var/lib/tb323fu/mesa; nothing of the distribution is touched.
 
-Build with tools/agent/mesa-dist-build.sh of the development repository (or the same meson
-options: Turnip and rusticl, LLVM/clang/SPIR-V translator static, static-libclc=all, no GL) on
-the Debian 13 tablet, the oldest glibc of the supported roots.
+Build with build.sh of https://github.com/joonhoekim/mesa-a8xx (Turnip and rusticl, LLVM/clang/SPIR-V
+translator static, static-libclc=all, no GL) on the Debian 13 tablet, the oldest glibc of the
+supported roots.
 
   mesa-release.py assets OUT --stage DIR [--version V] [--commit SHA] [--base SHA]
         [--mesa-version X] [--license NAME=FILE ...] [--buildinfo FILE] [--no-strip]

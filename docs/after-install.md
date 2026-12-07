@@ -76,7 +76,9 @@ the boot image, not from the distribution's packages.
 After the install, every application uses the distribution's Mesa. The project also offers its own Mesa build for this
 GPU, Turnip (Vulkan) and rusticl (OpenCL), which is much faster for GPU compute: about 2.7 times the Geekbench 7 OpenCL
 score of Debian's Mesa on one tablet, for orientation only ([Performance → GPU](performance.md#gpu)). OpenGL and the
-desktop keep using the distribution's Mesa either way. It is optional and comes as a binary release only.
+desktop keep using the distribution's Mesa either way. It is optional. The patches it is built from, with
+an explanation of each, are in [mesa-a8xx](https://github.com/joonhoekim/mesa-a8xx)
+([site](https://joonhoekim.github.io/mesa-a8xx/)).
 
 - **Try it:** Open Device Helper → **Performance** → Graphics Drivers → **Check Now**, then Download and Install…, and
   switch on **Use the Project's Mesa**; or `tb323fu-ctl mesa update` and `tb323fu-ctl mesa on`. Applications started

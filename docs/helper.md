@@ -171,7 +171,8 @@ helper; Go Back…).
 ## Graphics drivers (Mesa)
 
 The project's Mesa build for the Adreno 840, Turnip (Vulkan) and rusticl (OpenCL), comes from the same GitHub Releases,
-tagged `mesa-<date>`, as a binary release only. It is installed under `/var/lib/tb323fu/mesa/` next to the
+tagged `mesa-<date>`. Its source is [mesa-a8xx](https://github.com/joonhoekim/mesa-a8xx): patches on upstream Mesa
+and a build script, tagged with the release's name from `mesa-2026.12.07` on. It is installed under `/var/lib/tb323fu/mesa/` next to the
 distribution's Mesa, which stays installed and is what every application uses while the channel is off. One build serves
 every distribution (LLVM linked in; needs glibc 2.38 or newer). GL, including the desktop itself, still comes from the
 distribution.

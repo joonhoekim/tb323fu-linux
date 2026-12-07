@@ -75,7 +75,9 @@ Mirrors the kernel trial, with the environment as the thing that is reverted:
 `tb323fu-mesa-<version>-aarch64.tar.gz` with a `MANIFEST` (`format=1`, `version=`, `mesa_commit=`, `base=`
 (the upstream Mesa commit), `min_glibc=`, `drivers=vulkan,opencl`, then `file SHA MODE SIZE PATH` lines) and
 `SHA256SUMS`. The release body carries the measured results, the requirements and
-`<!-- tb323fu: min_helper=… -->` when needed; the build's sources are not published. Built on the Debian 13 tablet; no CI yet.
+`<!-- tb323fu: min_helper=… -->` when needed. The sources are published since 2026-12-07 in
+[mesa-a8xx](https://github.com/joonhoekim/mesa-a8xx), tagged with the release's name; the tarball carries `share/BUILDINFO` (source commit, tool versions). Built on the
+Debian 13 tablet; no CI yet.
 
 ## 6. Phases
 

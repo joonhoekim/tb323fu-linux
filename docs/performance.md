@@ -62,7 +62,8 @@ The GPU clocks up to 1200 MHz (Android's limit too); clpeak gives FP32 3.05 TFLO
 26.1.6). OpenGL uses the distribution's Mesa (freedreno). For Vulkan and OpenCL compute the project provides its own
 Mesa build (Turnip and rusticl for the Adreno 840), installed next to the distribution's through Open Device Helper
 (Performance → Graphics Drivers, or `tb323fu-ctl mesa update`) or from the `mesa-*` releases. See
-[Graphics drivers](helper.md#graphics-drivers-mesa).
+[Graphics drivers](helper.md#graphics-drivers-mesa); what the build changes in Mesa is shown patch by patch at
+[mesa-a8xx](https://joonhoekim.github.io/mesa-a8xx/).
 
 | Benchmark | Debian's Mesa 26.1.6 | the project's Mesa (2026.10.06.3) | Android |
 |---|---|---|---|
