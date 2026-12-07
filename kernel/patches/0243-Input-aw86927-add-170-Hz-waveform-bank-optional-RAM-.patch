@@ -1,0 +1,1330 @@
+From 78bb5750e05081f8115dd7a18a76bca6dd81c32b Mon Sep 17 00:00:00 2001
+From: Zeknes <zeknes@163.com>
+Date: Mon, 7 Dec 2026 09:57:03 +0800
+Subject: [PATCH] Input: aw86927 - add 170 Hz waveform bank, optional RAM
+ firmware and native FF
+
+The default 235.3 Hz sine waveform and ff-memless path leave AW86937
+boards with 170 Hz LRAs off resonance and unable to distinguish short
+tactile clicks from sustained rumble because ff-memless zeroes
+replay.length inside ml_get_combo_effect().
+
+When an AW86937 node specifies awinic,lra-resonant-frequency-hz = <170>,
+load a 170.21 Hz (24 kHz / 141 samples) two-waveform SRAM bank
+(Wave #1: continuous +/-56 resonant sine; Wave #2: 11.4 ms +/-127
+overdrive punch with active brake), with an optional
+firmware_request_nowarn() override for "awinic/aw86937-haptic-ram.bin"
+validated by checksum, bounds checks and byte-for-byte SRAM readback
+(falling back to the built-in bank if firmware upload fails, and using
+Wave #1 for rumble and Wave #2 for clicks without assuming a vendor
+index layout).
+
+For that configuration, register native input_ff_create() supporting
+FF_RUMBLE, FF_PERIODIC/FF_SINE and FF_GAIN with an hrtimer state
+machine:
+
+  - Short effects (<= 20 ms, repeat count 1) play as hardware one-shot
+    clicks with cached register state for minimal I2C latency, and
+    preserve any active rumble loop so it resumes once the click
+    completes.
+  - replay.delay is honored for both one-shot clicks and repeating
+    rumble loops.
+  - Timer firings are guarded by a monotonic sequence number,
+    hrtimer_is_queued() and deadline check under input_dev->event_lock
+    so an in-flight callback cannot stop a newly started effect.
+
+AW86927, AW86938 and AW86937 boards using the default 235 Hz frequency
+stay on the existing 235 Hz waveform and input_ff_create_memless() path.
+
+Signed-off-by: Zeknes <zeknes@163.com>
+---
+ drivers/input/misc/aw86927.c | 1086 ++++++++++++++++++++++++++++++++--
+ 1 file changed, 1033 insertions(+), 53 deletions(-)
+
+diff --git a/drivers/input/misc/aw86927.c b/drivers/input/misc/aw86927.c
+index c3ed9c4a6..b43deea9a 100644
+--- a/drivers/input/misc/aw86927.c
++++ b/drivers/input/misc/aw86927.c
+@@ -9,16 +9,27 @@
+ 
+ #include <linux/bitfield.h>
+ #include <linux/bits.h>
++#include <linux/cleanup.h>
+ #include <linux/delay.h>
++#include <linux/firmware.h>
+ #include <linux/gpio/consumer.h>
++#include <linux/hrtimer.h>
+ #include <linux/i2c.h>
+ #include <linux/input.h>
++#include <linux/lockdep.h>
++#include <linux/math.h>
++#include <linux/minmax.h>
+ #include <linux/module.h>
+ #include <linux/pm.h>
+ #include <linux/property.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
++#include <linux/slab.h>
++#include <linux/spinlock.h>
++#include <linux/time64.h>
+ #include <linux/types.h>
++#include <linux/unaligned.h>
++#include <linux/workqueue.h>
+ 
+ #define AW86927_RSTCFG_REG			0x00
+ #define AW86927_RSTCFG_SOFTRST			0xaa
+@@ -65,6 +76,7 @@
+ #define AW8693X_PLAYCFG3_PLAY_MODE_STOP		3
+ 
+ #define AW86927_PLAYCFG2_REG			0x07
++#define AW86927_PLAYCFG2_GAIN_MAX		0x80
+ 
+ #define AW86927_PLAYCFG3_REG			0x08
+ #define AW86927_PLAYCFG3_AUTO_BST_MASK		GENMASK(4, 4)
+@@ -85,6 +97,7 @@
+ 
+ #define AW86927_WAVCFG9_REG			0x12
+ #define AW86927_WAVCFG9_SEQ1LOOP_MASK		GENMASK(7, 4)
++#define AW86927_WAVCFG9_SEQ1LOOP_ONCE		0x00
+ #define AW86927_WAVCFG9_SEQ1LOOP_INFINITELY	0x0f
+ 
+ #define AW86927_CONTCFG1_REG			0x18
+@@ -106,7 +119,11 @@
+ #define AW86927_CONTCFG13_BEME_SET_MASK		GENMASK(3, 0)
+ 
+ #define AW86927_BASEADDRH_REG			0x2d
++#define AW86937_BASEADDRH_MASK			GENMASK(4, 0)
+ #define AW86927_BASEADDRL_REG			0x2e
++#define AW86937_RTPCFG3_REG			0x2f
++#define AW86937_RTPCFG3_FIFO_AEH_MASK		GENMASK(7, 4)
++#define AW86937_RTPCFG3_FIFO_AFH_MASK		GENMASK(3, 0)
+ 
+ #define AW86927_GLBRD5_REG			0x3f
+ #define AW86927_GLBRD5_STATE_MASK		GENMASK(3, 0)
+@@ -212,10 +229,32 @@
+ #define AW86937_ANACFG24_INIT_VAL		0x41
+ 
+ /* default value of base addr */
+-#define AW86927_RAM_BASE_ADDR			0x800
++#define AW86927_RAM_BASE_ADDR			0x0800
+ #define AW86927_BASEADDRH_VAL			0x08
+ #define AW86927_BASEADDRL_VAL			0x00
+ 
++#define AW86927_LRA_FREQ_235HZ			235
++#define AW86937_LRA_FREQ_170HZ			170
++
++#define AW86937_RAM_CHUNK_SIZE			64
++#define AW86937_RAM_FW_NAME			"awinic/aw86937-haptic-ram.bin"
++#define AW86937_RAM_FW_HDR_SIZE			4
++#define AW86937_RAM_FW_MIN_SIZE			10
++#define AW86937_RAM_FW_MAX_SIZE			4096
++#define AW86937_RAM_BASE_MIN			0x0400
++#define AW86937_RAM_SIZE_MAX			0x2000
++#define AW86937_RAM_HDR_VER_BIT			BIT(7)
++#define AW86937_RAM_HDR_WAVES_MASK		GENMASK(6, 0)
++#define AW86937_RAM_WAVE_ENTRY_SIZE		4
++#define AW86937_RAM_SAMPLE_RATE_HZ		24000
++#define AW86937_WAVE_RUMBLE			1
++#define AW86937_WAVE_CLICK			2
++
++#define AW86937_MAX_EFFECTS			16
++#define AW86937_CLICK_MAX_MS			20
++#define AW86937_MAX_REPEATS			100
++#define AW86937_CLICK_SETTLE_NS			NSEC_PER_MSEC
++
+ enum aw86927_work_mode {
+ 	AW86927_STANDBY_MODE,
+ 	AW86927_RAM_MODE,
+@@ -227,9 +266,23 @@ enum aw86927_model {
+ 	AW86938,
+ };
+ 
++enum aw86927_cmd {
++	AW_CMD_NONE = 0,
++	AW_CMD_STOP,
++	AW_CMD_CLICK,
++	AW_CMD_LOOP,
++};
++
++enum aw86927_chip_cfg {
++	AW_CFG_NONE = 0,
++	AW_CFG_CLICK,
++	AW_CFG_LOOP,
++};
++
+ struct aw86927_data {
+ 	enum aw86927_model model;
+ 	struct work_struct play_work;
++	struct hrtimer state_timer;
+ 	struct device *dev;
+ 	struct input_dev *input_dev;
+ 	struct i2c_client *client;
+@@ -237,9 +290,44 @@ struct aw86927_data {
+ 	struct gpio_desc *reset_gpio;
+ 	bool boost_enabled;
+ 	u8 boost_vref;
++	u32 lra_freq_hz;
++	bool use_native_ff;
++
++	/* Protected by input_dev->event_lock */
+ 	bool suspended;
+ 	bool enabled;
+ 	u16 level;
++	u16 gain;
++	enum aw86927_cmd pending_cmd;
++	u16 pending_level;
++	u32 pending_seq;
++	u32 handled_seq;
++	u64 timer_seq;
++	u64 timer_armed_seq;
++	ktime_t timer_deadline;
++	bool timer_armed;
++	int loop_id;
++	bool loop_playing;
++	bool loop_infinite;
++	int loop_count;
++	ktime_t loop_start_at;
++	ktime_t loop_stop_at;
++	int click_id;
++	bool click_pending;
++	bool click_active;
++	u16 click_mag;
++	ktime_t click_start_at;
++	ktime_t click_end_at;
++
++	/* Owned by play_work / probe / suspend */
++	enum aw86927_chip_cfg chip_cfg;
++	u8 cfg_wave;
++	int last_gain;
++
++	/* RAM waveform bank metadata */
++	ktime_t click_duration;
++	u8 rumble_wave_idx;
++	u8 click_wave_idx;
+ };
+ 
+ static const struct regmap_config aw86927_regmap_config = {
+@@ -281,6 +369,60 @@ static const struct aw86927_sram_waveform_header sram_waveform_header = {
+ 			ARRAY_SIZE(aw86927_waveform) - 1),
+ };
+ 
++/*
++ * Built-in 170.21 Hz (24 kHz / 141 samples) two-waveform SRAM bank:
++ *   Wave #1 (141 samples): continuous-safe +/-56 resonant sine
++ *   Wave #2 (273 samples): +/-127 overdrive punch with active brake
++ */
++static const u8 aw86937_wave_170hz_rumble[] = {
++	0x00, 0x02, 0x05, 0x07, 0x0a, 0x0c, 0x0f, 0x11, 0x14, 0x16, 0x18, 0x1a,
++	0x1d, 0x1f, 0x21, 0x23, 0x25, 0x26, 0x28, 0x2a, 0x2c, 0x2d, 0x2f, 0x30,
++	0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x36, 0x37, 0x37, 0x38, 0x38, 0x38,
++	0x38, 0x38, 0x38, 0x37, 0x37, 0x36, 0x35, 0x35, 0x34, 0x33, 0x32, 0x30,
++	0x2f, 0x2e, 0x2c, 0x2b, 0x29, 0x27, 0x26, 0x24, 0x22, 0x20, 0x1e, 0x1b,
++	0x19, 0x17, 0x15, 0x12, 0x10, 0x0e, 0x0b, 0x09, 0x06, 0x04, 0x01, 0xff,
++	0xfc, 0xfa, 0xf7, 0xf5, 0xf2, 0xf0, 0xee, 0xeb, 0xe9, 0xe7, 0xe5, 0xe2,
++	0xe0, 0xde, 0xdc, 0xda, 0xd9, 0xd7, 0xd5, 0xd4, 0xd2, 0xd1, 0xd0, 0xce,
++	0xcd, 0xcc, 0xcb, 0xcb, 0xca, 0xc9, 0xc9, 0xc8, 0xc8, 0xc8, 0xc8, 0xc8,
++	0xc8, 0xc9, 0xc9, 0xca, 0xca, 0xcb, 0xcc, 0xcd, 0xce, 0xcf, 0xd0, 0xd1,
++	0xd3, 0xd4, 0xd6, 0xd8, 0xda, 0xdb, 0xdd, 0xdf, 0xe1, 0xe3, 0xe6, 0xe8,
++	0xea, 0xec, 0xef, 0xf1, 0xf4, 0xf6, 0xf9, 0xfb, 0xfe,
++};
++
++static const u8 aw86937_wave_170hz_click[] = {
++	0x00, 0x01, 0x04, 0x08, 0x0e, 0x15, 0x1d, 0x27, 0x2c, 0x32, 0x37, 0x3c,
++	0x41, 0x46, 0x4a, 0x4f, 0x53, 0x57, 0x5b, 0x5f, 0x63, 0x66, 0x69, 0x6d,
++	0x6f, 0x72, 0x74, 0x77, 0x78, 0x7a, 0x7c, 0x7d, 0x7e, 0x7e, 0x7f, 0x7f,
++	0x7f, 0x7f, 0x7e, 0x7d, 0x7c, 0x7b, 0x79, 0x78, 0x75, 0x73, 0x71, 0x6e,
++	0x6b, 0x68, 0x65, 0x61, 0x5d, 0x59, 0x55, 0x51, 0x4c, 0x48, 0x43, 0x3e,
++	0x39, 0x34, 0x2f, 0x2a, 0x24, 0x1f, 0x19, 0x14, 0x0e, 0x08, 0x03, 0xfd,
++	0xf8, 0xf2, 0xec, 0xe7, 0xe1, 0xdc, 0xd6, 0xd1, 0xcc, 0xc7, 0xc2, 0xbd,
++	0xb8, 0xb4, 0xaf, 0xab, 0xa7, 0xa3, 0x9f, 0x9b, 0x98, 0x95, 0x92, 0x8f,
++	0x8d, 0x8b, 0x88, 0x87, 0x85, 0x84, 0x83, 0x82, 0x81, 0x81, 0x81, 0x81,
++	0x82, 0x82, 0x83, 0x84, 0x86, 0x88, 0x89, 0x8c, 0x8e, 0x91, 0x93, 0x97,
++	0x9a, 0x9d, 0xa1, 0xa5, 0xa9, 0xad, 0xb1, 0xb6, 0xba, 0xbf, 0xc4, 0xc9,
++	0xce, 0xd4, 0xd9, 0xde, 0xe4, 0xe9, 0xef, 0xf5, 0xfa, 0x00, 0xfc, 0xf8,
++	0xf4, 0xf0, 0xec, 0xe8, 0xe4, 0xe0, 0xdd, 0xd9, 0xd6, 0xd2, 0xcf, 0xcc,
++	0xc9, 0xc6, 0xc4, 0xc1, 0xbf, 0xbd, 0xbb, 0xb9, 0xb8, 0xb6, 0xb5, 0xb4,
++	0xb3, 0xb3, 0xb2, 0xb2, 0xb2, 0xb2, 0xb2, 0xb3, 0xb4, 0xb4, 0xb5, 0xb7,
++	0xb8, 0xb9, 0xbb, 0xbd, 0xbf, 0xc1, 0xc3, 0xc5, 0xc7, 0xc9, 0xcc, 0xce,
++	0xd1, 0xd3, 0xd6, 0xd9, 0xdb, 0xde, 0xe1, 0xe3, 0xe6, 0xe8, 0xeb, 0xed,
++	0xf0, 0xf2, 0xf5, 0xf7, 0xf9, 0xfb, 0xfd, 0xff, 0x01, 0x03, 0x04, 0x06,
++	0x07, 0x08, 0x0a, 0x0b, 0x0c, 0x0d, 0x0d, 0x0e, 0x0f, 0x0f, 0x10, 0x10,
++	0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x0f, 0x0f, 0x0f, 0x0e, 0x0e, 0x0d,
++	0x0d, 0x0c, 0x0c, 0x0b, 0x0a, 0x0a, 0x09, 0x08, 0x08, 0x07, 0x07, 0x06,
++	0x05, 0x05, 0x04, 0x04, 0x03, 0x03, 0x03, 0x02, 0x02, 0x01, 0x01, 0x01,
++	0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++};
++
++struct aw86937_sram_two_wave_header {
++	u8 version_and_count;
++	__be16 w1_start;
++	__be16 w1_end;
++	__be16 w2_start;
++	__be16 w2_end;
++} __packed;
++
+ static int aw86927_wait_enter_standby(struct aw86927_data *haptics)
+ {
+ 	unsigned int reg_val;
+@@ -394,6 +536,8 @@ static int aw86927_stop(struct aw86927_data *haptics)
+ 		return err;
+ 	}
+ 
++	haptics->chip_cfg = AW_CFG_NONE;
++
+ 	err = aw86927_wait_enter_standby(haptics);
+ 	if (!err)
+ 		return 0;
+@@ -492,11 +636,538 @@ static int aw86927_play_sine(struct aw86927_data *haptics, u16 level)
+ 	return 0;
+ }
+ 
++static int aw86937_stop_if_active(struct aw86927_data *haptics)
++{
++	unsigned int glb = 0;
++	int err;
++
++	err = regmap_read(haptics->regmap, AW86927_GLBRD5_REG, &glb);
++	if (err)
++		return err;
++
++	if (FIELD_GET(AW86927_GLBRD5_STATE_MASK, glb) == AW86927_GLBRD5_STATE_STANDBY)
++		return 0;
++
++	return aw86927_stop(haptics);
++}
++
++static int aw86937_config_ram_playback(struct aw86927_data *haptics, u8 wave_idx,
++				       bool oneshot)
++{
++	int err;
++
++	err = aw86927_play_mode(haptics, AW86927_RAM_MODE);
++	if (err)
++		return err;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_PLAYCFG3_REG,
++				 AW86927_PLAYCFG3_AUTO_BST_MASK,
++				 FIELD_PREP(AW86927_PLAYCFG3_AUTO_BST_MASK,
++					    AW86927_PLAYCFG3_AUTO_BST_ENABLE));
++	if (err)
++		return err;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_WAVCFG1_REG,
++				 AW86927_WAVCFG1_WAVSEQ1_MASK,
++				 FIELD_PREP(AW86927_WAVCFG1_WAVSEQ1_MASK, wave_idx));
++	if (err)
++		return err;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_WAVCFG2_REG,
++				 AW86927_WAVCFG2_WAVSEQ2_MASK,
++				 FIELD_PREP(AW86927_WAVCFG2_WAVSEQ2_MASK, 0));
++	if (err)
++		return err;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_WAVCFG9_REG,
++				 AW86927_WAVCFG9_SEQ1LOOP_MASK,
++				 FIELD_PREP(AW86927_WAVCFG9_SEQ1LOOP_MASK,
++					    oneshot ? AW86927_WAVCFG9_SEQ1LOOP_ONCE :
++						      AW86927_WAVCFG9_SEQ1LOOP_INFINITELY));
++	if (err)
++		return err;
++
++	haptics->cfg_wave = wave_idx;
++	haptics->chip_cfg = oneshot ? AW_CFG_CLICK : AW_CFG_LOOP;
++	haptics->last_gain = -1;
++
++	return 0;
++}
++
++static u8 aw86937_level_to_gain(u16 level)
++{
++	return clamp_t(unsigned int,
++		       DIV_ROUND_CLOSEST((u32)level * AW86927_PLAYCFG2_GAIN_MAX, 0xffffU),
++		       1U, AW86927_PLAYCFG2_GAIN_MAX);
++}
++
++static int aw86937_exec_click(struct aw86927_data *haptics, u16 level)
++{
++	u8 wave = haptics->click_wave_idx;
++	u8 gain = aw86937_level_to_gain(level);
++	int err;
++
++	err = aw86937_stop_if_active(haptics);
++	if (err)
++		return err;
++
++	if (haptics->chip_cfg != AW_CFG_CLICK || haptics->cfg_wave != wave) {
++		err = aw86937_config_ram_playback(haptics, wave, true);
++		if (err)
++			return err;
++	}
++
++	if (haptics->last_gain != gain) {
++		err = regmap_write(haptics->regmap, AW86927_PLAYCFG2_REG, gain);
++		if (err)
++			return err;
++		haptics->last_gain = gain;
++	}
++
++	return regmap_write(haptics->regmap, AW86927_PLAYCFG4_REG, AW86927_PLAYCFG4_GO);
++}
++
++static int aw86937_exec_loop(struct aw86927_data *haptics, u16 level)
++{
++	u8 wave = haptics->rumble_wave_idx;
++	u8 gain = aw86937_level_to_gain(level);
++	unsigned int glb = 0;
++	int err;
++
++	err = regmap_read(haptics->regmap, AW86927_GLBRD5_REG, &glb);
++	if (err)
++		return err;
++
++	if (FIELD_GET(AW86927_GLBRD5_STATE_MASK, glb) != AW86927_GLBRD5_STATE_STANDBY &&
++	    haptics->chip_cfg == AW_CFG_LOOP && haptics->cfg_wave == wave) {
++		if (haptics->last_gain != gain) {
++			err = regmap_write(haptics->regmap, AW86927_PLAYCFG2_REG, gain);
++			if (err)
++				return err;
++			haptics->last_gain = gain;
++		}
++		return 0;
++	}
++
++	if (FIELD_GET(AW86927_GLBRD5_STATE_MASK, glb) != AW86927_GLBRD5_STATE_STANDBY) {
++		err = aw86927_stop(haptics);
++		if (err)
++			return err;
++	}
++
++	err = aw86937_config_ram_playback(haptics, wave, false);
++	if (err)
++		return err;
++
++	err = regmap_write(haptics->regmap, AW86927_PLAYCFG2_REG, gain);
++	if (err)
++		return err;
++	haptics->last_gain = gain;
++
++	return regmap_write(haptics->regmap, AW86927_PLAYCFG4_REG, AW86927_PLAYCFG4_GO);
++}
++
++static u16 aw86937_effect_magnitude(const struct ff_effect *eff)
++{
++	switch (eff->type) {
++	case FF_RUMBLE:
++		return eff->u.rumble.strong_magnitude ?: eff->u.rumble.weak_magnitude;
++	case FF_PERIODIC:
++		return min_t(u32,
++			     (u32)abs(eff->u.periodic.magnitude) * 0xffffU / 0x7fffU,
++			     0xffffU);
++	default:
++		return 0;
++	}
++}
++
++static void aw86937_queue_cmd_locked(struct aw86927_data *haptics,
++				     enum aw86927_cmd cmd, u16 level)
++{
++	lockdep_assert_held(&haptics->input_dev->event_lock);
++
++	haptics->pending_cmd = cmd;
++	haptics->pending_level = level;
++	haptics->pending_seq++;
++	schedule_work(&haptics->play_work);
++}
++
++static void aw86937_ff_clear_state_locked(struct aw86927_data *haptics)
++{
++	lockdep_assert_held(&haptics->input_dev->event_lock);
++
++	haptics->loop_id = -1;
++	haptics->loop_playing = false;
++	haptics->loop_infinite = false;
++	haptics->loop_count = 0;
++	haptics->click_id = -1;
++	haptics->click_pending = false;
++	haptics->click_active = false;
++	haptics->click_mag = 0;
++	haptics->pending_cmd = AW_CMD_NONE;
++	haptics->pending_level = 0;
++	haptics->timer_armed = false;
++	haptics->timer_seq++;
++}
++
++static void aw86937_ff_rearm_timer_locked(struct aw86927_data *haptics)
++{
++	bool has_next = false;
++	ktime_t next_at = 0;
++
++	lockdep_assert_held(&haptics->input_dev->event_lock);
++
++	if (haptics->click_pending) {
++		next_at = haptics->click_start_at;
++		has_next = true;
++	}
++
++	if (haptics->click_active) {
++		if (haptics->loop_id >= 0 &&
++		    (!has_next || ktime_before(haptics->click_end_at, next_at))) {
++			next_at = haptics->click_end_at;
++			has_next = true;
++		}
++	} else if (haptics->loop_id >= 0) {
++		if (!haptics->loop_playing) {
++			if (!has_next || ktime_before(haptics->loop_start_at, next_at)) {
++				next_at = haptics->loop_start_at;
++				has_next = true;
++			}
++		} else if (!haptics->loop_infinite) {
++			if (!has_next || ktime_before(haptics->loop_stop_at, next_at)) {
++				next_at = haptics->loop_stop_at;
++				has_next = true;
++			}
++		}
++	}
++
++	haptics->timer_seq++;
++	if (has_next) {
++		haptics->timer_armed = true;
++		haptics->timer_deadline = next_at;
++		haptics->timer_armed_seq = haptics->timer_seq;
++		hrtimer_start(&haptics->state_timer, next_at, HRTIMER_MODE_ABS);
++	} else {
++		haptics->timer_armed = false;
++		hrtimer_try_to_cancel(&haptics->state_timer);
++	}
++}
++
++static void aw86937_ff_expire_click_locked(struct aw86927_data *haptics, ktime_t now)
++{
++	lockdep_assert_held(&haptics->input_dev->event_lock);
++
++	if (haptics->click_active && !ktime_before(now, haptics->click_end_at)) {
++		haptics->click_active = false;
++		if (!haptics->click_pending)
++			haptics->click_id = -1;
++	}
++}
++
++static void aw86937_ff_advance_locked(struct aw86927_data *haptics, ktime_t now)
++{
++	bool click_finished = false;
++	bool loop_started = false;
++	bool need_stop = false;
++
++	lockdep_assert_held(&haptics->input_dev->event_lock);
++
++	if (haptics->click_active && !ktime_before(now, haptics->click_end_at)) {
++		haptics->click_active = false;
++		if (!haptics->click_pending)
++			haptics->click_id = -1;
++		click_finished = true;
++	}
++
++	if (haptics->loop_id >= 0 && haptics->input_dev->ff) {
++		const struct ff_effect *eff =
++			&haptics->input_dev->ff->effects[haptics->loop_id];
++
++		if (!haptics->loop_playing && !ktime_before(now, haptics->loop_start_at)) {
++			haptics->loop_playing = true;
++			if (!haptics->loop_infinite)
++				haptics->loop_stop_at =
++					ktime_add(now, ms_to_ktime(eff->replay.length));
++			loop_started = true;
++		} else if (haptics->loop_playing && !haptics->loop_infinite &&
++			   !ktime_before(now, haptics->loop_stop_at)) {
++			if (--haptics->loop_count <= 0) {
++				haptics->loop_id = -1;
++				haptics->loop_playing = false;
++				need_stop = !click_finished;
++			} else if (eff->replay.delay > 0) {
++				haptics->loop_playing = false;
++				haptics->loop_start_at =
++					ktime_add(now, ms_to_ktime(eff->replay.delay));
++				need_stop = !click_finished;
++			} else {
++				haptics->loop_stop_at =
++					ktime_add(now, ms_to_ktime(eff->replay.length));
++			}
++		}
++	}
++
++	if (haptics->click_pending && !ktime_before(now, haptics->click_start_at)) {
++		u16 level = (u32)haptics->click_mag * haptics->gain / 0xffffU;
++
++		haptics->click_pending = false;
++		if (level) {
++			haptics->click_active = true;
++			haptics->click_end_at = ktime_add(now, haptics->click_duration);
++			aw86937_queue_cmd_locked(haptics, AW_CMD_CLICK, level);
++			aw86937_ff_rearm_timer_locked(haptics);
++			return;
++		}
++		haptics->click_id = -1;
++	}
++
++	if (!haptics->click_active) {
++		if (haptics->loop_id >= 0 && haptics->loop_playing &&
++		    (click_finished || loop_started) && haptics->input_dev->ff) {
++			const struct ff_effect *eff =
++				&haptics->input_dev->ff->effects[haptics->loop_id];
++			u16 mag = aw86937_effect_magnitude(eff);
++			u16 level = (u32)mag * haptics->gain / 0xffffU;
++
++			if (level)
++				aw86937_queue_cmd_locked(haptics, AW_CMD_LOOP, level);
++			else if (!click_finished)
++				aw86937_queue_cmd_locked(haptics, AW_CMD_STOP, 0);
++		} else if (need_stop) {
++			aw86937_queue_cmd_locked(haptics, AW_CMD_STOP, 0);
++		}
++	}
++
++	aw86937_ff_rearm_timer_locked(haptics);
++}
++
++static enum hrtimer_restart aw86927_state_timer_cb(struct hrtimer *timer)
++{
++	struct aw86927_data *haptics =
++		container_of(timer, struct aw86927_data, state_timer);
++	ktime_t now;
++
++	guard(spinlock_irqsave)(&haptics->input_dev->event_lock);
++
++	if (haptics->suspended || !haptics->enabled || !haptics->timer_armed)
++		return HRTIMER_NORESTART;
++
++	/*
++	 * If ff_playback() disarmed or re-armed this timer while the callback
++	 * was racing for event_lock, ignore the stale firing.
++	 */
++	if (haptics->timer_armed_seq != haptics->timer_seq || hrtimer_is_queued(timer))
++		return HRTIMER_NORESTART;
++
++	now = ktime_get();
++	if (ktime_before(now, haptics->timer_deadline)) {
++		hrtimer_start(timer, haptics->timer_deadline, HRTIMER_MODE_ABS);
++		return HRTIMER_NORESTART;
++	}
++
++	haptics->timer_armed = false;
++	aw86937_ff_advance_locked(haptics, now);
++
++	return HRTIMER_NORESTART;
++}
++
++static int aw86937_ff_upload(struct input_dev *dev, struct ff_effect *effect,
++			     struct ff_effect *old)
++{
++	if (effect->type != FF_RUMBLE && effect->type != FF_PERIODIC)
++		return -EINVAL;
++
++	return 0;
++}
++
++static void aw86937_ff_set_gain(struct input_dev *dev, u16 gain)
++{
++	struct aw86927_data *haptics = input_get_drvdata(dev);
++	ktime_t now = ktime_get();
++
++	lockdep_assert_held(&dev->event_lock);
++
++	haptics->gain = gain;
++	aw86937_ff_expire_click_locked(haptics, now);
++
++	if (haptics->suspended || !haptics->enabled || haptics->click_active)
++		return;
++
++	if (haptics->loop_id >= 0 && haptics->loop_playing && dev->ff) {
++		const struct ff_effect *eff = &dev->ff->effects[haptics->loop_id];
++		u16 mag = aw86937_effect_magnitude(eff);
++		u16 level = (u32)mag * gain / 0xffffU;
++
++		if (level)
++			aw86937_queue_cmd_locked(haptics, AW_CMD_LOOP, level);
++		else
++			aw86937_queue_cmd_locked(haptics, AW_CMD_STOP, 0);
++	}
++}
++
++static void aw86937_ff_stop_effect_locked(struct aw86927_data *haptics,
++					  int effect_id)
++{
++	lockdep_assert_held(&haptics->input_dev->event_lock);
++
++	if (haptics->click_pending && haptics->click_id == effect_id) {
++		haptics->click_pending = false;
++		if (!haptics->click_active)
++			haptics->click_id = -1;
++	}
++	if (haptics->loop_id == effect_id) {
++		bool was_playing = haptics->loop_playing && !haptics->click_active;
++
++		haptics->loop_id = -1;
++		haptics->loop_playing = false;
++		haptics->loop_infinite = false;
++		haptics->loop_count = 0;
++		if (was_playing)
++			aw86937_queue_cmd_locked(haptics, AW_CMD_STOP, 0);
++	}
++}
++
++static int aw86937_ff_playback(struct input_dev *dev, int effect_id, int value)
++{
++	struct aw86927_data *haptics = input_get_drvdata(dev);
++	const struct ff_effect *eff = &dev->ff->effects[effect_id];
++	ktime_t now = ktime_get();
++	u16 mag, level;
++	bool is_click;
++
++	lockdep_assert_held(&dev->event_lock);
++
++	if (haptics->suspended || !haptics->enabled)
++		return 0;
++
++	aw86937_ff_expire_click_locked(haptics, now);
++
++	if (value <= 0) {
++		aw86937_ff_stop_effect_locked(haptics, effect_id);
++		aw86937_ff_rearm_timer_locked(haptics);
++		return 0;
++	}
++
++	mag = aw86937_effect_magnitude(eff);
++	level = (u32)mag * haptics->gain / 0xffffU;
++	if (!level) {
++		aw86937_ff_stop_effect_locked(haptics, effect_id);
++		aw86937_ff_rearm_timer_locked(haptics);
++		return 0;
++	}
++
++	is_click = eff->replay.length > 0 &&
++		   eff->replay.length <= AW86937_CLICK_MAX_MS &&
++		   value == 1;
++
++	if (is_click) {
++		if (haptics->loop_id == effect_id) {
++			haptics->loop_id = -1;
++			haptics->loop_playing = false;
++			haptics->loop_infinite = false;
++			haptics->loop_count = 0;
++		}
++		haptics->click_id = effect_id;
++		haptics->click_mag = mag;
++		if (eff->replay.delay > 0) {
++			haptics->click_pending = true;
++			haptics->click_start_at =
++				ktime_add(now, ms_to_ktime(eff->replay.delay));
++		} else {
++			haptics->click_pending = false;
++			haptics->click_active = true;
++			haptics->click_end_at = ktime_add(now, haptics->click_duration);
++			aw86937_queue_cmd_locked(haptics, AW_CMD_CLICK, level);
++		}
++		aw86937_ff_rearm_timer_locked(haptics);
++		return 0;
++	}
++
++	if (haptics->click_pending && haptics->click_id == effect_id) {
++		haptics->click_pending = false;
++		if (!haptics->click_active)
++			haptics->click_id = -1;
++	}
++
++	if (eff->replay.delay > 0) {
++		bool was_playing = haptics->loop_id >= 0 && haptics->loop_playing &&
++				   !haptics->click_active;
++
++		haptics->loop_id = effect_id;
++		haptics->loop_playing = false;
++		haptics->loop_infinite = !eff->replay.length;
++		haptics->loop_count = haptics->loop_infinite ? 1 :
++				      min_t(int, value, AW86937_MAX_REPEATS);
++		haptics->loop_start_at =
++			ktime_add(now, ms_to_ktime(eff->replay.delay));
++		if (was_playing)
++			aw86937_queue_cmd_locked(haptics, AW_CMD_STOP, 0);
++	} else {
++		haptics->click_active = false;
++		if (!haptics->click_pending)
++			haptics->click_id = -1;
++
++		haptics->loop_id = effect_id;
++		haptics->loop_playing = true;
++		haptics->loop_infinite = !eff->replay.length;
++		haptics->loop_count = 1;
++		if (!haptics->loop_infinite) {
++			u64 total_ms = (u64)eff->replay.length *
++				       min_t(int, value, AW86937_MAX_REPEATS);
++			haptics->loop_stop_at = ktime_add(now, ms_to_ktime(total_ms));
++		}
++		aw86937_queue_cmd_locked(haptics, AW_CMD_LOOP, level);
++	}
++
++	aw86937_ff_rearm_timer_locked(haptics);
++	return 0;
++}
++
++static void aw86937_haptics_play_work(struct aw86927_data *haptics)
++{
++	struct device *dev = &haptics->client->dev;
++	enum aw86927_cmd cmd;
++	u16 level;
++	int err = 0;
++
++	scoped_guard(spinlock_irqsave, &haptics->input_dev->event_lock) {
++		if (haptics->suspended || !haptics->enabled ||
++		    haptics->pending_seq == haptics->handled_seq)
++			return;
++
++		cmd = haptics->pending_cmd;
++		level = haptics->pending_level;
++		haptics->handled_seq = haptics->pending_seq;
++	}
++
++	switch (cmd) {
++	case AW_CMD_CLICK:
++		err = aw86937_exec_click(haptics, level);
++		break;
++	case AW_CMD_LOOP:
++		err = aw86937_exec_loop(haptics, level);
++		break;
++	case AW_CMD_STOP:
++		err = aw86937_stop_if_active(haptics);
++		break;
++	case AW_CMD_NONE:
++		break;
++	}
++
++	if (err) {
++		haptics->chip_cfg = AW_CFG_NONE;
++		haptics->last_gain = -1;
++		dev_err(dev, "Failed to execute haptic command %d: %d\n", cmd, err);
++	}
++}
++
+ static int aw86927_open(struct input_dev *input)
+ {
+ 	struct aw86927_data *haptics = input_get_drvdata(input);
+ 
+-	WRITE_ONCE(haptics->enabled, true);
++	scoped_guard(spinlock_irq, &input->event_lock)
++		WRITE_ONCE(haptics->enabled, true);
+ 
+ 	return 0;
+ }
+@@ -517,11 +1188,16 @@ static void aw86927_close(struct input_dev *input)
+ 	scoped_guard(spinlock_irq, &input->event_lock) {
+ 		WRITE_ONCE(haptics->enabled, false);
+ 		WRITE_ONCE(haptics->level, 0);
++		if (haptics->use_native_ff)
++			aw86937_ff_clear_state_locked(haptics);
+ 	}
+ 
++	if (haptics->use_native_ff)
++		hrtimer_cancel(&haptics->state_timer);
+ 	cancel_work_sync(&haptics->play_work);
+ 
+-	err = aw86927_stop(haptics);
++	err = haptics->use_native_ff ? aw86937_stop_if_active(haptics) :
++				       aw86927_stop(haptics);
+ 	if (err)
+ 		dev_err(dev, "Failed to close the Driver: %d\n", err);
+ }
+@@ -531,9 +1207,15 @@ static void aw86927_haptics_play_work(struct work_struct *work)
+ 	struct aw86927_data *haptics =
+ 		container_of(work, struct aw86927_data, play_work);
+ 	struct device *dev = &haptics->client->dev;
+-	u16 level = READ_ONCE(haptics->level);
++	u16 level;
+ 	int err;
+ 
++	if (haptics->use_native_ff) {
++		aw86937_haptics_play_work(haptics);
++		return;
++	}
++
++	level = READ_ONCE(haptics->level);
+ 	if (level)
+ 		err = aw86927_play_sine(haptics, level);
+ 	else
+@@ -842,10 +1524,251 @@ static int aw86927_haptic_init(struct aw86927_data *haptics)
+ 	return 0;
+ }
+ 
++static int aw86937_validate_ram_fw(struct aw86927_data *haptics,
++				   const struct firmware *fw,
++				   u16 *out_base_addr, u8 *out_waves,
++				   u16 *out_click_samples)
++{
++	u32 sum = 0;
++	u16 hdr_chk, base_addr, click_idx;
++	const u8 *sram;
++	size_t sram_len, hdr_bytes, i;
++	u8 n_waves;
++
++	if (!fw || fw->size < AW86937_RAM_FW_MIN_SIZE ||
++	    fw->size > AW86937_RAM_FW_MAX_SIZE)
++		return -EINVAL;
++
++	hdr_chk = get_unaligned_be16(&fw->data[0]);
++	for (i = 2; i < fw->size; i++)
++		sum += fw->data[i];
++
++	if ((sum & 0xffffU) != hdr_chk) {
++		dev_warn(haptics->dev,
++			 "RAM fw checksum mismatch: hdr=0x%04x calc=0x%04x\n",
++			 hdr_chk, sum & 0xffffU);
++		return -EINVAL;
++	}
++
++	base_addr = get_unaligned_be16(&fw->data[2]);
++	sram = fw->data + AW86937_RAM_FW_HDR_SIZE;
++	sram_len = fw->size - AW86937_RAM_FW_HDR_SIZE;
++
++	if (base_addr < AW86937_RAM_BASE_MIN ||
++	    base_addr >= AW86937_RAM_SIZE_MAX ||
++	    (u32)base_addr + sram_len > AW86937_RAM_SIZE_MAX)
++		return -EINVAL;
++
++	n_waves = FIELD_GET(AW86937_RAM_HDR_WAVES_MASK, sram[0]);
++	hdr_bytes = 1 + (size_t)n_waves * AW86937_RAM_WAVE_ENTRY_SIZE;
++	if (!n_waves || sram_len < hdr_bytes)
++		return -EINVAL;
++
++	click_idx = (n_waves >= AW86937_WAVE_CLICK) ?
++		    AW86937_WAVE_CLICK : AW86937_WAVE_RUMBLE;
++
++	for (i = 0; i < n_waves; i++) {
++		u16 w_start = get_unaligned_be16(&sram[1 + i * AW86937_RAM_WAVE_ENTRY_SIZE]);
++		u16 w_end = get_unaligned_be16(&sram[3 + i * AW86937_RAM_WAVE_ENTRY_SIZE]);
++
++		if (w_start < base_addr + hdr_bytes || w_end < w_start ||
++		    w_end >= base_addr + sram_len) {
++			dev_warn(haptics->dev,
++				 "RAM fw wave #%zu out of bounds (0x%04x..0x%04x)\n",
++				 i + 1, w_start, w_end);
++			return -EINVAL;
++		}
++
++		if (i + 1 == click_idx)
++			*out_click_samples = w_end - w_start + 1;
++	}
++
++	*out_base_addr = base_addr;
++	*out_waves = n_waves;
++
++	return 0;
++}
++
++static int aw86937_upload_sram(struct aw86927_data *haptics, u16 base_addr,
++			       const u8 *payload, size_t len)
++{
++	u8 *rb_buf __free(kfree) = kmalloc(AW86937_RAM_CHUNK_SIZE, GFP_KERNEL);
++	u8 ram_addr[2] = { base_addr >> 8, base_addr & 0xff };
++	u8 fifo_cfg[3];
++	u16 ae, af;
++	size_t off;
++	int err, disable_err;
++
++	if (!rb_buf)
++		return -ENOMEM;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_SYSCTRL3_REG,
++				 AW86927_SYSCTRL3_EN_RAMINIT_MASK,
++				 FIELD_PREP(AW86927_SYSCTRL3_EN_RAMINIT_MASK,
++					    AW86927_SYSCTRL3_EN_RAMINIT_ON));
++	if (err)
++		return err;
++
++	usleep_range(1000, 1500);
++
++	err = aw86927_stop(haptics);
++	if (err)
++		goto out_disable;
++
++	ae = base_addr >> 1;
++	af = base_addr - (base_addr >> 2);
++	fifo_cfg[0] = FIELD_PREP(AW86937_RTPCFG3_FIFO_AEH_MASK, ae >> 8) |
++		      FIELD_PREP(AW86937_RTPCFG3_FIFO_AFH_MASK, af >> 8);
++	fifo_cfg[1] = ae & 0xff;
++	fifo_cfg[2] = af & 0xff;
++	err = regmap_bulk_write(haptics->regmap, AW86937_RTPCFG3_REG,
++				fifo_cfg, sizeof(fifo_cfg));
++	if (err)
++		goto out_disable;
++
++	err = regmap_update_bits(haptics->regmap, AW86927_BASEADDRH_REG,
++				 AW86937_BASEADDRH_MASK,
++				 (base_addr >> 8) & AW86937_BASEADDRH_MASK);
++	if (err)
++		goto out_disable;
++
++	err = regmap_write(haptics->regmap, AW86927_BASEADDRL_REG, base_addr & 0xff);
++	if (err)
++		goto out_disable;
++
++	err = regmap_bulk_write(haptics->regmap, AW86927_RAMADDRH_REG,
++				ram_addr, sizeof(ram_addr));
++	if (err)
++		goto out_disable;
++
++	for (off = 0; off < len; off += AW86937_RAM_CHUNK_SIZE) {
++		size_t chunk = min_t(size_t, AW86937_RAM_CHUNK_SIZE, len - off);
++
++		err = regmap_noinc_write(haptics->regmap, AW86927_RAMDATA_REG,
++					 payload + off, chunk);
++		if (err)
++			goto out_disable;
++	}
++
++	err = regmap_bulk_write(haptics->regmap, AW86927_RAMADDRH_REG,
++				ram_addr, sizeof(ram_addr));
++	if (err)
++		goto out_disable;
++
++	for (off = 0; off < len; off += AW86937_RAM_CHUNK_SIZE) {
++		size_t chunk = min_t(size_t, AW86937_RAM_CHUNK_SIZE, len - off);
++		size_t j;
++
++		err = regmap_noinc_read(haptics->regmap, AW86927_RAMDATA_REG,
++					rb_buf, chunk);
++		if (err)
++			goto out_disable;
++
++		for (j = 0; j < chunk; j++) {
++			if (rb_buf[j] != payload[off + j]) {
++				dev_err(haptics->dev,
++					"SRAM verify mismatch at +0x%zx: wrote 0x%02x read 0x%02x\n",
++					off + j, payload[off + j], rb_buf[j]);
++				err = -EIO;
++				goto out_disable;
++			}
++		}
++	}
++
++out_disable:
++	disable_err = regmap_update_bits(haptics->regmap, AW86927_SYSCTRL3_REG,
++					 AW86927_SYSCTRL3_EN_RAMINIT_MASK,
++					 FIELD_PREP(AW86927_SYSCTRL3_EN_RAMINIT_MASK,
++						    AW86927_SYSCTRL3_EN_RAMINIT_OFF));
++	return err ?: disable_err;
++}
++
++static int aw86937_upload_builtin_bank(struct aw86927_data *haptics)
++{
++	struct aw86937_sram_two_wave_header hdr;
++	size_t total = sizeof(hdr) + ARRAY_SIZE(aw86937_wave_170hz_rumble) +
++		       ARRAY_SIZE(aw86937_wave_170hz_click);
++	u8 *buf __free(kfree) = kmalloc(total, GFP_KERNEL);
++	u16 w1_s, w1_e, w2_s, w2_e;
++
++	if (!buf)
++		return -ENOMEM;
++
++	w1_s = AW86927_RAM_BASE_ADDR + sizeof(hdr);
++	w1_e = w1_s + ARRAY_SIZE(aw86937_wave_170hz_rumble) - 1;
++	w2_s = w1_e + 1;
++	w2_e = w2_s + ARRAY_SIZE(aw86937_wave_170hz_click) - 1;
++
++	hdr.version_and_count = AW86937_RAM_HDR_VER_BIT | AW86937_WAVE_CLICK;
++	hdr.w1_start = cpu_to_be16(w1_s);
++	hdr.w1_end = cpu_to_be16(w1_e);
++	hdr.w2_start = cpu_to_be16(w2_s);
++	hdr.w2_end = cpu_to_be16(w2_e);
++
++	memcpy(buf, &hdr, sizeof(hdr));
++	memcpy(buf + sizeof(hdr), aw86937_wave_170hz_rumble,
++	       ARRAY_SIZE(aw86937_wave_170hz_rumble));
++	memcpy(buf + sizeof(hdr) + ARRAY_SIZE(aw86937_wave_170hz_rumble),
++	       aw86937_wave_170hz_click, ARRAY_SIZE(aw86937_wave_170hz_click));
++
++	return aw86937_upload_sram(haptics, AW86927_RAM_BASE_ADDR, buf, total);
++}
++
++static int aw86937_ram_init(struct aw86927_data *haptics)
++{
++	const struct firmware *fw = NULL;
++	u16 click_samples = ARRAY_SIZE(aw86937_wave_170hz_click);
++	u16 base_addr;
++	u8 n_waves;
++	bool fw_uploaded = false;
++	int err;
++
++	err = firmware_request_nowarn(&fw, AW86937_RAM_FW_NAME, haptics->dev);
++	if (!err) {
++		err = aw86937_validate_ram_fw(haptics, fw, &base_addr, &n_waves,
++					      &click_samples);
++		if (!err) {
++			err = aw86937_upload_sram(haptics, base_addr,
++						  fw->data + AW86937_RAM_FW_HDR_SIZE,
++						  fw->size - AW86937_RAM_FW_HDR_SIZE);
++			if (err)
++				dev_warn(haptics->dev,
++					 "Failed to upload %s (%d), falling back to built-in bank\n",
++					 AW86937_RAM_FW_NAME, err);
++			else
++				fw_uploaded = true;
++		}
++		release_firmware(fw);
++	}
++
++	if (fw_uploaded) {
++		haptics->rumble_wave_idx = AW86937_WAVE_RUMBLE;
++		haptics->click_wave_idx = (n_waves >= AW86937_WAVE_CLICK) ?
++					  AW86937_WAVE_CLICK : AW86937_WAVE_RUMBLE;
++	} else {
++		err = aw86937_upload_builtin_bank(haptics);
++		if (err)
++			return err;
++
++		click_samples = ARRAY_SIZE(aw86937_wave_170hz_click);
++		haptics->rumble_wave_idx = AW86937_WAVE_RUMBLE;
++		haptics->click_wave_idx = AW86937_WAVE_CLICK;
++	}
++
++	haptics->click_duration = ns_to_ktime(DIV_ROUND_UP_ULL((u64)click_samples * NSEC_PER_SEC,
++							       AW86937_RAM_SAMPLE_RATE_HZ) +
++					      AW86937_CLICK_SETTLE_NS);
++
++	return aw86937_config_ram_playback(haptics, haptics->click_wave_idx, true);
++}
++
+ static int aw86927_ram_init(struct aw86927_data *haptics)
+ {
+ 	int err;
+ 
++	if (haptics->use_native_ff)
++		return aw86937_ram_init(haptics);
++
+ 	err = aw86927_wait_enter_standby(haptics);
+ 	if (err)
+ 		return err;
+@@ -1000,42 +1923,62 @@ static int aw86927_detect(struct aw86927_data *haptics)
+ 
+ static int aw86927_parse_dt(struct aw86927_data *haptics)
+ {
+-	u32 boost_uv;
++	u32 boost_uv, freq_hz;
+ 	int err;
+ 
+ 	haptics->boost_vref = AW86938_PLAYCFG1_BST_7000MV;
++	haptics->lra_freq_hz = AW86927_LRA_FREQ_235HZ;
+ 
+-	if (!device_property_present(haptics->dev, "awinic,boost-voltage-microvolt"))
+-		return 0;
++	if (device_property_present(haptics->dev, "awinic,boost-voltage-microvolt")) {
++		if (haptics->model == AW86927) {
++			dev_err(haptics->dev,
++				"awinic,boost-voltage-microvolt is not supported on AW86927\n");
++			return -EINVAL;
++		}
+ 
+-	if (haptics->model == AW86927) {
+-		dev_err(haptics->dev,
+-			"awinic,boost-voltage-microvolt is not supported on AW86927\n");
+-		return -EINVAL;
++		err = device_property_read_u32(haptics->dev,
++					       "awinic,boost-voltage-microvolt",
++					       &boost_uv);
++		if (err)
++			return err;
++
++		if (boost_uv < AW86938_PLAYCFG1_BST_VOL_MIN_UV ||
++		    boost_uv > AW86938_PLAYCFG1_BST_VOL_MAX_UV ||
++		    (boost_uv - AW86938_PLAYCFG1_BST_VOL_MIN_UV) %
++		    AW86938_PLAYCFG1_BST_VOL_STEP_UV) {
++			dev_err(haptics->dev,
++				"Invalid boost voltage %u uV (valid: %u..%u uV in %u uV steps)\n",
++				boost_uv, AW86938_PLAYCFG1_BST_VOL_MIN_UV,
++				AW86938_PLAYCFG1_BST_VOL_MAX_UV,
++				AW86938_PLAYCFG1_BST_VOL_STEP_UV);
++			return -EINVAL;
++		}
++
++		haptics->boost_vref = (boost_uv - AW86938_PLAYCFG1_BST_VOL_MIN_UV) /
++				      AW86938_PLAYCFG1_BST_VOL_STEP_UV +
++				      AW86938_PLAYCFG1_BST_VREF_BASE;
++		haptics->boost_enabled = true;
+ 	}
+ 
+-	err = device_property_read_u32(haptics->dev,
+-				       "awinic,boost-voltage-microvolt",
+-				       &boost_uv);
+-	if (err)
+-		return err;
++	if (device_property_present(haptics->dev, "awinic,lra-resonant-frequency-hz")) {
++		err = device_property_read_u32(haptics->dev,
++					       "awinic,lra-resonant-frequency-hz",
++					       &freq_hz);
++		if (err)
++			return err;
+ 
+-	if (boost_uv < AW86938_PLAYCFG1_BST_VOL_MIN_UV ||
+-	    boost_uv > AW86938_PLAYCFG1_BST_VOL_MAX_UV ||
+-	    (boost_uv - AW86938_PLAYCFG1_BST_VOL_MIN_UV) %
+-	    AW86938_PLAYCFG1_BST_VOL_STEP_UV) {
+-		dev_err(haptics->dev,
+-			"Invalid boost voltage %u uV (valid: %u..%u uV in %u uV steps)\n",
+-			boost_uv, AW86938_PLAYCFG1_BST_VOL_MIN_UV,
+-			AW86938_PLAYCFG1_BST_VOL_MAX_UV,
+-			AW86938_PLAYCFG1_BST_VOL_STEP_UV);
+-		return -EINVAL;
++		if (freq_hz != AW86927_LRA_FREQ_235HZ &&
++		    !(haptics->model == AW86937 && freq_hz == AW86937_LRA_FREQ_170HZ)) {
++			dev_err(haptics->dev,
++				"Unsupported LRA resonant frequency %u Hz\n", freq_hz);
++			return -EINVAL;
++		}
++
++		haptics->lra_freq_hz = freq_hz;
+ 	}
+ 
+-	haptics->boost_vref = (boost_uv - AW86938_PLAYCFG1_BST_VOL_MIN_UV) /
+-			      AW86938_PLAYCFG1_BST_VOL_STEP_UV +
+-			      AW86938_PLAYCFG1_BST_VREF_BASE;
+-	haptics->boost_enabled = true;
++	haptics->use_native_ff = haptics->model == AW86937 &&
++				 haptics->lra_freq_hz == AW86937_LRA_FREQ_170HZ;
+ 
+ 	return 0;
+ }
+@@ -1045,11 +1988,18 @@ static void aw86927_reset(void *data)
+ 	struct aw86927_data *haptics = data;
+ 
+ 	/*
+-	 * Drain the worker before the regmap can go away: this action also runs
+-	 * from devres on unbind, where input_close_device() may have been skipped
+-	 * (inhibited device) and the memless effect timer can have queued the
+-	 * work again.
++	 * Drain the timer and worker before the regmap can go away: this action
++	 * also runs from devres on unbind, where input_close_device() may have
++	 * been skipped (inhibited device) and a timer can have queued the work
++	 * again.
+ 	 */
++	scoped_guard(spinlock_irqsave, &haptics->input_dev->event_lock) {
++		WRITE_ONCE(haptics->suspended, true);
++		WRITE_ONCE(haptics->enabled, false);
++		aw86937_ff_clear_state_locked(haptics);
++	}
++
++	hrtimer_cancel(&haptics->state_timer);
+ 	disable_work_sync(&haptics->play_work);
+ 	gpiod_set_value_cansleep(haptics->reset_gpio, 1);
+ }
+@@ -1065,6 +2015,10 @@ static int aw86927_probe(struct i2c_client *client)
+ 
+ 	haptics->dev = &client->dev;
+ 	haptics->client = client;
++	haptics->gain = 0xffff;
++	haptics->loop_id = -1;
++	haptics->click_id = -1;
++	haptics->last_gain = -1;
+ 
+ 	i2c_set_clientdata(client, haptics);
+ 
+@@ -1083,11 +2037,13 @@ static int aw86927_probe(struct i2c_client *client)
+ 				     "Failed to get reset gpio\n");
+ 
+ 	/*
+-	 * The work item must exist before the devres action below can be run: any
+-	 * later failure in probe makes devres call aw86927_reset(), which drains
+-	 * play_work.
++	 * The timer and work item must exist before the devres action below can
++	 * be run: any later failure in probe makes devres call aw86927_reset(),
++	 * which cancels state_timer and drains play_work.
+ 	 */
+ 	INIT_WORK(&haptics->play_work, aw86927_haptics_play_work);
++	hrtimer_setup(&haptics->state_timer, aw86927_state_timer_cb,
++		      CLOCK_MONOTONIC, HRTIMER_MODE_ABS);
+ 
+ 	err = devm_add_action_or_reset(haptics->dev, aw86927_reset, haptics);
+ 	if (err)
+@@ -1134,17 +2090,6 @@ static int aw86927_probe(struct i2c_client *client)
+ 	if (err)
+ 		return dev_err_probe(haptics->dev, err, "Failed to request threaded irq\n");
+ 
+-	haptics->input_dev->name = "aw86927-haptics";
+-	haptics->input_dev->open = aw86927_open;
+-	haptics->input_dev->close = aw86927_close;
+-
+-	input_set_drvdata(haptics->input_dev, haptics);
+-	input_set_capability(haptics->input_dev, EV_FF, FF_RUMBLE);
+-
+-	err = input_ff_create_memless(haptics->input_dev, NULL, aw86927_haptics_play);
+-	if (err)
+-		return dev_err_probe(haptics->dev, err, "Failed to create FF dev\n");
+-
+ 	/* Set up registers */
+ 	err = aw86927_play_mode(haptics, AW86927_STANDBY_MODE);
+ 	if (err)
+@@ -1160,6 +2105,32 @@ static int aw86927_probe(struct i2c_client *client)
+ 	if (err)
+ 		return dev_err_probe(haptics->dev, err, "Failed to init aw86927 sram\n");
+ 
++	haptics->input_dev->name = "aw86927-haptics";
++	haptics->input_dev->open = aw86927_open;
++	haptics->input_dev->close = aw86927_close;
++
++	input_set_drvdata(haptics->input_dev, haptics);
++	input_set_capability(haptics->input_dev, EV_FF, FF_RUMBLE);
++
++	if (haptics->use_native_ff) {
++		input_set_capability(haptics->input_dev, EV_FF, FF_PERIODIC);
++		input_set_capability(haptics->input_dev, EV_FF, FF_SINE);
++		input_set_capability(haptics->input_dev, EV_FF, FF_GAIN);
++
++		err = input_ff_create(haptics->input_dev, AW86937_MAX_EFFECTS);
++		if (err)
++			return dev_err_probe(haptics->dev, err, "Failed to create FF dev\n");
++
++		haptics->input_dev->ff->upload = aw86937_ff_upload;
++		haptics->input_dev->ff->playback = aw86937_ff_playback;
++		haptics->input_dev->ff->set_gain = aw86937_ff_set_gain;
++	} else {
++		err = input_ff_create_memless(haptics->input_dev, NULL,
++					      aw86927_haptics_play);
++		if (err)
++			return dev_err_probe(haptics->dev, err, "Failed to create FF dev\n");
++	}
++
+ 	err = input_register_device(haptics->input_dev);
+ 	if (err)
+ 		return dev_err_probe(haptics->dev, err, "Failed to register input device\n");
+@@ -1181,18 +2152,27 @@ static int aw86927_suspend(struct device *dev)
+ 
+ 	guard(mutex)(&haptics->input_dev->mutex);
+ 
+-	/* Block events from the memless effect timer before draining the work. */
+-	scoped_guard(spinlock_irq, &haptics->input_dev->event_lock)
++	/* Block events from effect timers before draining the work. */
++	scoped_guard(spinlock_irq, &haptics->input_dev->event_lock) {
+ 		haptics->suspended = true;
++		if (haptics->use_native_ff)
++			aw86937_ff_clear_state_locked(haptics);
++	}
+ 
++	if (haptics->use_native_ff)
++		hrtimer_cancel(&haptics->state_timer);
+ 	cancel_work_sync(&haptics->play_work);
+-	err = aw86927_stop(haptics);
++	err = haptics->use_native_ff ? aw86937_stop_if_active(haptics) :
++				       aw86927_stop(haptics);
+ 
+ 	scoped_guard(spinlock_irq, &haptics->input_dev->event_lock) {
+-		if (err)
++		if (err) {
+ 			haptics->suspended = false;
+-		else
++		} else {
+ 			WRITE_ONCE(haptics->level, 0);
++			haptics->chip_cfg = AW_CFG_NONE;
++			haptics->last_gain = -1;
++		}
+ 	}
+ 
+ 	return err;
+-- 
+2.56.1
+

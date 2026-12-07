@@ -1,0 +1,44 @@
+From 1bd6717a9074f8a11e9cf5656f825bc4a7a03ce0 Mon Sep 17 00:00:00 2001
+From: Zeknes <zeknes@163.com>
+Date: Mon, 7 Dec 2026 09:57:52 +0800
+Subject: [PATCH] arm64: dts: qcom: baldur: configure AW86937 boost voltage and
+ 170 Hz LRA
+
+The two AW86937 haptic drivers on the Lenovo Legion Tab Y700 Gen 5
+(TB323FU) drive 170 Hz linear resonant actuators with an 8.5 V boost
+target in the stock devicetree.
+
+Describe both properties on haptics_l and haptics_r so the aw86927
+driver enables 8.5 V boost mode and selects the 170 Hz waveform bank
+and native FF path without affecting other boards.
+
+Signed-off-by: Zeknes <zeknes@163.com>
+---
+ arch/arm64/boot/dts/qcom/baldur-haptics-flash.dtsi | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/baldur-haptics-flash.dtsi b/arch/arm64/boot/dts/qcom/baldur-haptics-flash.dtsi
+index d79dec14f..362004b6b 100644
+--- a/arch/arm64/boot/dts/qcom/baldur-haptics-flash.dtsi
++++ b/arch/arm64/boot/dts/qcom/baldur-haptics-flash.dtsi
+@@ -44,6 +44,8 @@ haptics_l: haptics@5a {
+ 		reset-gpios = <&tlmm 216 GPIO_ACTIVE_LOW>;
+ 		pinctrl-0 = <&haptics_l_irq>;
+ 		pinctrl-names = "default";
++		awinic,boost-voltage-microvolt = <8500000>;
++		awinic,lra-resonant-frequency-hz = <170>;
+ 	};
+ 
+ 	/* vendor "haptic_hv_r", but the left motor */
+@@ -54,6 +56,8 @@ haptics_r: haptics@5b {
+ 		reset-gpios = <&tlmm 215 GPIO_ACTIVE_LOW>;
+ 		pinctrl-0 = <&haptics_r_irq>;
+ 		pinctrl-names = "default";
++		awinic,boost-voltage-microvolt = <8500000>;
++		awinic,lra-resonant-frequency-hz = <170>;
+ 	};
+ };
+ 
+-- 
+2.56.1
+

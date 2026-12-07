@@ -1,0 +1,102 @@
+From b0b35642bd0c0f0c991b94837cd4b421fba66010 Mon Sep 17 00:00:00 2001
+From: Zeknes <zeknes@163.com>
+Date: Mon, 7 Dec 2026 09:51:45 +0800
+Subject: [PATCH] dt-bindings: input: awinic,aw86927: document boost voltage
+ and resonant frequency
+
+Boards using the AW86937 or AW86938 may drive linear resonant actuators
+that require a specific boost converter target voltage instead of
+battery-bypass mode, and a resonant frequency different from the
+default 235 Hz waveform.
+
+Add optional awinic,boost-voltage-microvolt and
+awinic,lra-resonant-frequency-hz properties so boards can describe
+their actuator configuration in devicetree while preserving defaults
+for existing boards.
+
+Signed-off-by: Zeknes <zeknes@163.com>
+---
+ .../bindings/input/awinic,aw86927.yaml        | 57 +++++++++++++++++++
+ 1 file changed, 57 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/input/awinic,aw86927.yaml b/Documentation/devicetree/bindings/input/awinic,aw86927.yaml
+index 42b8f5f9e..24ad48910 100644
+--- a/Documentation/devicetree/bindings/input/awinic,aw86927.yaml
++++ b/Documentation/devicetree/bindings/input/awinic,aw86927.yaml
+@@ -28,12 +28,51 @@ properties:
+   interrupts:
+     maxItems: 1
+ 
++  awinic,boost-voltage-microvolt:
++    description:
++      Target output voltage of the internal boost converter for RAM playback.
++      When specified, boost mode is enabled instead of battery-bypass mode.
++    minimum: 6000000
++    maximum: 11000000
++    multipleOf: 250000
++
++  awinic,lra-resonant-frequency-hz:
++    description:
++      Nominal resonant frequency of the attached linear resonant actuator
++      (LRA) in Hz. Selects the matching built-in SRAM waveform bank.
++    enum: [170, 235]
++    default: 235
++
+ required:
+   - compatible
+   - reg
+   - reset-gpios
+   - interrupts
+ 
++allOf:
++  - if:
++      not:
++        properties:
++          compatible:
++            contains:
++              enum:
++                - awinic,aw86937
++                - awinic,aw86938
++    then:
++      properties:
++        awinic,boost-voltage-microvolt: false
++
++  - if:
++      not:
++        properties:
++          compatible:
++            contains:
++              const: awinic,aw86937
++    then:
++      properties:
++        awinic,lra-resonant-frequency-hz:
++          const: 235
++
+ additionalProperties: false
+ 
+ examples:
+@@ -52,3 +91,21 @@ examples:
+             reset-gpios = <&tlmm 100 GPIO_ACTIVE_LOW>;
+         };
+     };
++
++  - |
++    #include <dt-bindings/gpio/gpio.h>
++    #include <dt-bindings/interrupt-controller/irq.h>
++
++    i2c {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        vibrator@5a {
++            compatible = "awinic,aw86937", "awinic,aw86927";
++            reg = <0x5a>;
++            interrupts-extended = <&tlmm 99 IRQ_TYPE_EDGE_FALLING>;
++            reset-gpios = <&tlmm 216 GPIO_ACTIVE_LOW>;
++            awinic,boost-voltage-microvolt = <8500000>;
++            awinic,lra-resonant-frequency-hz = <170>;
++        };
++    };
+-- 
+2.56.1
+
