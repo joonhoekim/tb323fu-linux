@@ -10,8 +10,15 @@
 SPEAKER_ATTEN=159
 SPEAKER_ATTEN_PROTECTED=21
 [ -r /etc/tb323fu/audio.conf ] && . /etc/tb323fu/audio.conf
-card=$(awk '/LENOVO|TB323FU/{print $1; exit}' /proc/asound/cards)
-[ -n "$card" ] || { echo "no TB323FU sound card"; exit 0; }
+find_card() {
+	[ -r /proc/asound/cards ] || return 1
+	awk '/LENOVO|TB323FU/{print $1; exit}' /proc/asound/cards
+}
+card_ready() {
+	[ -n "$1" ] && [ -r "/dev/snd/controlC$1" ] &&
+	amixer -c "$1" cget name=aw_dev_0_volume > /dev/null 2>&1 &&
+	amixer -c "$1" cget name=aw_dev_1_volume > /dev/null 2>&1
+}
 set_att() {
 	amixer -q -c "$card" cset name=aw_dev_0_volume "$1" &&
 	amixer -q -c "$card" cset name=aw_dev_1_volume "$1"
@@ -25,8 +32,31 @@ cfg() {
 	pw-metadata 0 default.configured.audio.sink 2>/dev/null |
 		grep -o '"name":"[^"]*"' | cut -d'"' -f4
 }
-case $1 in
+case ${1:-} in
 on)
+	# wait for the sound card and amplifier controls on cold boot
+	i=0
+	while :; do
+		card=$(find_card)
+		card_ready "$card" && break
+		i=$((i + 1))
+		if [ $i -gt 60 ]; then
+			if [ -n "$card" ]; then
+				echo "TB323FU sound card $card not ready (controls/permissions)"
+				exit 1
+			fi
+			echo "no TB323FU sound card"
+			exit 0
+		fi
+		sleep 0.5
+	done
+	# wait for tb323fu-audio.service to finish its boot defaults
+	i=0
+	until [ "$(systemctl show -p ExecMainExitTimestampMonotonic --value tb323fu-audio.service 2>/dev/null)" != 0 ]; do
+		i=$((i + 1))
+		[ $i -gt 60 ] && break
+		sleep 0.5
+	done
 	case "$(cfg)" in
 	"" | *HiFi__Speaker__sink | effect_input.speaker_plus*)
 		pw-metadata 0 default.configured.audio.sink "{\"name\":\"$prot\"}" > /dev/null ;;
@@ -39,8 +69,13 @@ on)
 		sleep 0.5
 	done
 	set_att "$SPEAKER_ATTEN_PROTECTED" ;;
-off) set_att "$SPEAKER_ATTEN" ;;
+off)
+	card=$(find_card)
+	[ -n "$card" ] || { echo "no TB323FU sound card"; exit 0; }
+	set_att "$SPEAKER_ATTEN" ;;
 status)
+	card=$(find_card)
+	[ -n "$card" ] || { echo "no TB323FU sound card"; exit 0; }
 	amixer -c "$card" cget name=aw_dev_0_volume | sed -n 's/.*: values=/aw_dev_0_volume /p'
 	amixer -c "$card" cget name=aw_dev_1_volume | sed -n 's/.*: values=/aw_dev_1_volume /p'
 	echo "default output: $(cfg)" ;;
