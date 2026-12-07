@@ -22,7 +22,7 @@ column names the source; see that tree's history for the individual authors.
 0208 is held for pull request #58. Numbers 0038, 0062 and 0223 are free (replaced by 0217-0222, by 0231-0235 and by 0224-0226). Numbers 0067-0071, 0135, 0136, 0140 and 0149 are free (0135, 0136 and 0149 were the earlier versions of 0212 and 0213): those patches are in v7.3 and were dropped when the base moved from v7.3-rc4 to v7.3.
 
 `sha256` is the first 16 hex digits of the SHA-256 of the patch file as stored here.
-0111-0114, 0116-0119, 0128-0139, 0141-0154, 0156 and 0200-0203, 0205, 0210, 0212-0215, 0227, 0228, 0230, 0236, 0238, 0239, 0245 are this project's own patches, signed off by the author (`Signed-off-by: Joonhoe Kim`).
+0111-0114, 0116-0119, 0128-0139, 0141-0154, 0156 and 0200-0203, 0205, 0210, 0212-0215, 0227, 0228, 0230, 0236, 0238, 0239, 0245, 0247 are this project's own patches, signed off by the author (`Signed-off-by: Joonhoe Kim`).
 
 | # | Subject | Author (`From:`) | Origin | Status | sha256 |
 |---|---|---|---|---|---|
@@ -257,6 +257,8 @@ column names the source; see that tree's history for the individual authors.
 | `0244` | arm64: dts: qcom: baldur: configure AW86937 boost voltage and 170 Hz LRA | Zeknes | this project | local | `492715b41d6489f0` |
 | `0245` | Input: aw86927 - stop a rumble replaced by a delayed click | Joonhoe Kim | this project (follow-up to 0243) | local | `59a265d9dcac1848` |
 | `0246` | arm64: dts: qcom: kaanapali-lenovo-baldur: add lid switch on GPIO 65 | Zeknes | this project | local | `70b35e8a8b1d9114` |
+| `0247` | drm/panel: novatek-nt36523: leave reset alone when the baldur panel is unprepared | Joonhoe Kim | this project | local | `476e9c827ce31b72` |
+| `0248` | Input: nt36536 - add double-tap-to-wake (DT2W) via power/wakeup | Zeknes | this project | local | `873d9798f24db849` |
 
 [^0019-ours]: Replaces this project's own [0019](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t63/kernel/patches/0019-arm64-dts-qcom-kaanapali-add-the-second-DSI-controll.patch) (up to `kernel-t63`), which added the same two nodes but did not feed the PHY clocks to the display clock controller.
 [^0230-v1]: The first version in `kernel-t70`, [0230](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t70/kernel/patches/0230-arm64-dts-qcom-kaanapali-give-the-DCC-TPDM-a-fixed-p.patch) by the reporter, gave the TPDM a fixed peripheral ID; upstream review pointed out that the ID was invented, so the node is now marked failed.
