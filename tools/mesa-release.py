@@ -23,9 +23,11 @@ options: Turnip and rusticl, LLVM/clang/SPIR-V translator static, static-libclc=
 the Debian 13 tablet, the oldest glibc of the supported roots.
 
   mesa-release.py assets OUT --stage DIR [--version V] [--commit SHA] [--base SHA]
-        [--mesa-version X] [--license NAME=FILE ...] [--no-strip]
+        [--mesa-version X] [--license NAME=FILE ...] [--buildinfo FILE] [--no-strip]
         take the drivers from a DESTDIR install (DIR/usr/lib/...), strip them, write MANIFEST,
         the tarball and OUT/SHA256SUMS. Version default: today's date.
+        --buildinfo: the BUILDINFO file of the build (source commit, tool versions), kept as
+        share/BUILDINFO.
   mesa-release.py check OUT          what the helper checks: tarball name, SHA256SUMS, MANIFEST
                                      rules, every file's hash
 
@@ -143,6 +145,10 @@ def cmd_assets(a):
     for lic in a.license or []:
         name, _, path = lic.partition("=")
         files.append((f"share/licenses/{name}", open(path, "rb").read(), 0o644))
+    if a.buildinfo:
+        # without the checksums of the unstripped libraries: MANIFEST has those of the shipped ones
+        lines = [l for l in open(a.buildinfo, encoding="utf-8") if not re.match(r"[0-9a-f]{64}\s", l)]
+        files.append(("share/BUILDINFO", "".join(lines).encode(), 0o644))
     for p, _, _ in files:
         if not SAFE_REL.match(p):
             sys.exit(f"unsafe path {p}")
@@ -210,6 +216,7 @@ def main():
     x.add_argument("--base", default="")
     x.add_argument("--mesa-version", default="")
     x.add_argument("--license", action="append")
+    x.add_argument("--buildinfo")
     x.add_argument("--no-strip", action="store_true")
     x = s.add_parser("check")
     x.add_argument("out")
