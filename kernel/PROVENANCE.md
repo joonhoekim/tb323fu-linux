@@ -251,6 +251,7 @@ column names the source; see that tree's history for the individual authors.
 | `0238` | virt: gunyah: Allocate the page and mem entry arrays of a parcel with kvcalloc | Joonhoe Kim | this project | local | `dced1442cff53959` |
 | `0239` | virt: gunyah: Share all memory up front for VMs whose memory is not lent | Joonhoe Kim | this project | local | `8face6a6eff8ff39` |
 | `0240` | Input: aw86927 - fix AW8693x AUTO_BST bit and VBAT mode | Zeknes | this project (follow-up to 0221) | local | `145a73d317ac3519` |
+| `0241` | dt-bindings: input: awinic,aw86927: document boost voltage and resonant frequency | Zeknes | this project | local | `9fc4b2ff9fe12051` |
 
 [^0019-ours]: Replaces this project's own [0019](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t63/kernel/patches/0019-arm64-dts-qcom-kaanapali-add-the-second-DSI-controll.patch) (up to `kernel-t63`), which added the same two nodes but did not feed the PHY clocks to the display clock controller.
 [^0230-v1]: The first version in `kernel-t70`, [0230](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t70/kernel/patches/0230-arm64-dts-qcom-kaanapali-give-the-DCC-TPDM-a-fixed-p.patch) by the reporter, gave the TPDM a fixed peripheral ID; upstream review pointed out that the ID was invented, so the node is now marked failed.
