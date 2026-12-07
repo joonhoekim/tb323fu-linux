@@ -8,10 +8,10 @@
 , zlib, zstd, libdrm, expat, wayland, libxcb, libx11, libxshmfence, systemd }:
 stdenv.mkDerivation rec {
   pname = "tb323fu-mesa";
-  version = "2026.12.08";
+  version = "2026.12.08.2";
   src = fetchurl {
     url = "https://github.com/joonhoekim/tb323fu-linux/releases/download/mesa-${version}/tb323fu-mesa-${version}-aarch64.tar.gz";
-    sha256 = "9e5e566ea6f543f4850776a168551e62a628877f3bc34adce817421a5dafb937";
+    sha256 = "28983e7c475948fde83aa1eeb5ca088f5acf3661f173dbce567fe9e705a8c0d1";
   };
   sourceRoot = "tree";
   nativeBuildInputs = [ autoPatchelfHook ];
