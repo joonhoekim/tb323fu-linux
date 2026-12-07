@@ -1,0 +1,57 @@
+From 273a0ef312335c9bd7136bca92cb8d586d8df302 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Mon, 7 Dec 2026 14:13:33 +0900
+Subject: [PATCH] drm/panel: novatek-nt36523: leave reset alone when the baldur
+ panel is unprepared
+
+The CSOT panel of the Lenovo Y700 Gen 5 (TB323FU) is a TDDI: the NT36523
+also runs the touch controller, and asserting the panel reset stops it.
+Do not assert reset when this panel is unprepared, so that the touch
+controller can stay in its wake gesture mode while the display is off.
+prepare() pulses reset before the init sequence, so a prepare after
+this still starts from a reset chip.
+
+This board keeps the panel's vddio (L12B) on at all times.
+
+Signed-off-by: Joonhoe Kim <26rote@gmail.com>
+---
+ drivers/gpu/drm/panel/panel-novatek-nt36523.c | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-novatek-nt36523.c b/drivers/gpu/drm/panel/panel-novatek-nt36523.c
+index ac234120bf3bf..aed52bca84890 100644
+--- a/drivers/gpu/drm/panel/panel-novatek-nt36523.c
++++ b/drivers/gpu/drm/panel/panel-novatek-nt36523.c
+@@ -57,6 +57,11 @@ struct panel_desc {
+ 
+ 	bool is_dual_dsi;
+ 	bool has_dcs_backlight;
++	/*
++	 * The touch half of the chip stays in use (wake gestures) while the
++	 * panel is off. Needs a vddio that stays on.
++	 */
++	bool no_reset_on_unprepare;
+ };
+ 
+ static inline struct panel_info *to_panel_info(struct drm_panel *panel)
+@@ -1068,7 +1073,8 @@ static int nt36523_unprepare(struct drm_panel *panel)
+ {
+ 	struct panel_info *pinfo = to_panel_info(panel);
+ 
+-	gpiod_set_value_cansleep(pinfo->reset_gpio, 1);
++	if (!pinfo->desc->no_reset_on_unprepare)
++		gpiod_set_value_cansleep(pinfo->reset_gpio, 1);
+ 	regulator_disable(pinfo->vddio);
+ 
+ 	return 0;
+@@ -1443,6 +1449,7 @@ static const struct panel_desc baldur_csot_desc = {
+ 	.dsc_cfg = &baldur_csot_dsc_cfg,
+ 	.init_sequence = baldur_csot_init_sequence,
+ 	.is_dual_dsi = true,
++	.no_reset_on_unprepare = true,
+ };
+ 
+ static const struct of_device_id nt36523_of_match[] = {
+-- 
+2.53.0
+

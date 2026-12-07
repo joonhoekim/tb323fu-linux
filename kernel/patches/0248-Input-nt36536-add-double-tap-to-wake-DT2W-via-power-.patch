@@ -1,0 +1,479 @@
+From c6d3dd6ae65066651a865e940f1a8fc427d7b886 Mon Sep 17 00:00:00 2001
+From: Zeknes <zeknes@163.com>
+Date: Mon, 7 Dec 2026 11:38:46 +0800
+Subject: [PATCH] Input: nt36536 - add double-tap-to-wake (DT2W) via
+ power/wakeup
+
+Enable standard Linux power/wakeup opt-in double-tap-to-wake (DT2W) on
+the Novatek NT36536 TDDI SPI touchscreen driver:
+
+- Link ts->input_dev->dev.parent to the SPI device and mark the SPI
+  device wakeup-capable (disabled by default, without enabling wakeup)
+  so userspace opts in via /sys/bus/spi/devices/.../power/wakeup.
+- Hook .panel_disabling so nvt_ts_suspend() runs while the DSI video
+  clock is active and before MIPI DCS Display Off/Sleep In (keeping
+  .panel_unpreparing as an idempotent fallback).
+- In nvt_ts_suspend(), honor device_may_wakeup(): switch to
+  EVENT_BUF_ADDR, send host command 0x13 (wakeup gesture mode) and call
+  enable_irq_wake(). Track armed wakeup and IRQ wake state in dedicated
+  booleans (wakeup_armed and irq_wake_enabled), and unwind cleanly to
+  deep sleep (0x11) with IRQ disabled if SPI write or enable_irq_wake()
+  fails.
+- In nvt_ts_work_func(), extend the PM resume completion wait from
+  500 ms to 2000 ms for PCIe/MHI/ath12k s2idle resume latency, verify the
+  64-byte negated gesture checksum over point_data[1..64] against
+  point_data[65], decode gesture ID (including extended 0x1E/0x01
+  format), and on Double Click (0x0F) hold a 5 s wakeup event and report
+  KEY_WAKEUP.
+- Balance disable_irq_wake() and wakeup teardown in resume, pm_suspend,
+  remove, and shutdown paths using the tracked state rather than
+  re-reading device_may_wakeup() on resume.
+
+Only a valid double click takes a wakeup event: a checksum mismatch, any
+other gesture ID or plain noise is logged at debug level and leaves
+s2idle alone, so the system can drop back to sleep instead of staying
+awake with the screen off.
+
+KEY_WAKEUP is reported on a separate small input device
+("NVTCapacitiveWakeGesture") rather than on the touchscreen: advertising
+a key on the touchscreen makes udev set ID_INPUT_KEY=1 on it, and
+libinput then treats the touchscreen as a keyboard as well.
+
+A power/wakeup change made while the display is off is handled in
+nvt_pm_suspend() in one direction only: disabling disarms
+(disable_irq_wake(), 0x11, IRQ off). Enabling takes effect the next time
+the display goes off, because the chip does not take the wake gesture
+command once it is in deep sleep. The IRQ is switched off only after
+ts->lock is dropped, because nvt_irq_enable(false) waits for
+nvt_ts_work_func(), which takes ts->lock.
+
+Two things change for users who never enable power/wakeup: the touch now
+suspends in panel_disabling instead of panel_unpreparing, and the deep
+sleep command 0x11 is really sent (the old code filled the buffer and
+never wrote it). With 0247 the panel also no longer asserts reset on
+unprepare(), so the touch IC stays out of reset while the panel is off.
+
+Signed-off-by: Zeknes <zeknes@163.com>
+[Joonhoe: no panel keep_powered request, the panel leaves reset alone;
+ IRQ off from panel_prepared until resume when armed; wakeup hold only
+ after a valid double click; checksum mismatch logged at debug level;
+ deep sleep also sent with wakeup off; no arming from deep sleep]
+Signed-off-by: Joonhoe Kim <26rote@gmail.com>
+---
+ drivers/input/touchscreen/nt36536/nt36xxx.c | 228 +++++++++++++++++++-
+ drivers/input/touchscreen/nt36536/nt36xxx.h |  19 ++
+ 2 files changed, 239 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/input/touchscreen/nt36536/nt36xxx.c b/drivers/input/touchscreen/nt36536/nt36xxx.c
+index b4a8defa6b323..be4bd3098d33d 100644
+--- a/drivers/input/touchscreen/nt36536/nt36xxx.c
++++ b/drivers/input/touchscreen/nt36536/nt36xxx.c
+@@ -50,6 +50,103 @@ uint32_t SPI_RD_FAST_ADDR = 0;	//read from dtsi
+ 
+ static uint8_t bTouchIsAwake = 0;
+ 
++static void nvt_ts_disarm_irq_wake(struct nvt_ts_data *ts_data)
++{
++	if (ts_data->irq_wake_enabled) {
++		disable_irq_wake(ts_data->client->irq);
++		ts_data->irq_wake_enabled = false;
++	}
++}
++
++/*
++ * Bring the touch controller into the state the panel-off state machine
++ * calls for: wake gesture mode with the IRQ armed for wake, or deep sleep
++ * with the IRQ off. Called with ts->lock held and with the touch already
++ * suspended, so the two callers are nvt_ts_suspend() (which owns the whole
++ * panel-off transition) and nvt_pm_suspend() (which only reconciles a
++ * power/wakeup change made after the display went off).
++ *
++ * nvt_irq_enable(false) is deliberately not called here: it waits for
++ * nvt_ts_work_func(), which takes ts->lock, so the caller has to do it after
++ * dropping the lock.
++ */
++static int nvt_ts_set_wake_gesture(struct nvt_ts_data *ts_data, bool arm)
++{
++	u8 buf[4] = { 0 };
++	int ret = 0;
++
++	if (arm) {
++		ret = nvt_set_page(ts_data->mmap->EVENT_BUF_ADDR);
++		if (!ret) {
++			buf[0] = EVENT_MAP_HOST_CMD;
++			buf[1] = NVT_HOST_CMD_WAKEUP_GESTURE;
++			ret = CTP_SPI_WRITE(ts_data->client, buf, 2);
++		}
++		if (!ret && !ts_data->irq_wake_enabled) {
++			ret = enable_irq_wake(ts_data->client->irq);
++			if (!ret)
++				ts_data->irq_wake_enabled = true;
++			else
++				NVT_ERR("enable_irq_wake(%d) failed (%d)\n",
++					ts_data->client->irq, ret);
++		}
++		if (!ret) {
++			WRITE_ONCE(ts_data->wakeup_armed, true);
++			return 0;
++		}
++
++		NVT_ERR("failed to arm wakeup gesture (%d), falling back to deep sleep\n",
++			ret);
++		nvt_ts_disarm_irq_wake(ts_data);
++		WRITE_ONCE(ts_data->wakeup_armed, false);
++	} else {
++		nvt_ts_disarm_irq_wake(ts_data);
++		WRITE_ONCE(ts_data->wakeup_armed, false);
++	}
++
++	/* not armed, or arming failed: deep sleep (0x11) */
++	if (!nvt_set_page(ts_data->mmap->EVENT_BUF_ADDR)) {
++		buf[0] = EVENT_MAP_HOST_CMD;
++		buf[1] = NVT_HOST_CMD_DEEP_SLEEP;
++		CTP_SPI_WRITE(ts_data->client, buf, 2);
++	}
++
++	return ret;
++}
++
++static bool nvt_ts_gesture_checksum_ok(const u8 *point_data)
++{
++	u8 checksum = 0;
++	int i;
++
++	for (i = 1; i <= NVT_GESTURE_DATA_LEN; i++)
++		checksum += point_data[i];
++
++	return (u8)(-checksum) == point_data[NVT_GESTURE_DATA_LEN + 1];
++}
++
++/*
++ * Decode a gesture packet: true only for a well formed double click, so
++ * that noise, a checksum mismatch or any other gesture cannot take a wakeup
++ * event and cannot hold the system awake.
++ */
++static bool nvt_ts_gesture_is_double_click(const u8 *point_data)
++{
++	u8 gid;
++
++	if (!nvt_ts_gesture_checksum_ok(point_data)) {
++		NVT_LOG("gesture packet checksum mismatch (0x%02X)\n",
++			point_data[NVT_GESTURE_DATA_LEN + 1]);
++		return false;
++	}
++
++	gid = point_data[1] >> 3;
++	if (gid == NVT_GESTURE_ID_EXTENDED && point_data[2] == NVT_GESTURE_EXT_SUBCMD)
++		gid = point_data[3];
++
++	return gid == NVT_GESTURE_ID_DOUBLE_CLICK;
++}
++
+ /*******************************************************
+ Description:
+ 	Novatek touchscreen irq enable/disable function.
+@@ -882,7 +979,7 @@ void nvt_read_fw_history(uint32_t fw_history_addr)
+ static irqreturn_t nvt_ts_work_func(int irq, void *data)
+ {
+ 	int32_t ret = -1;
+-	uint8_t point_data[POINT_DATA_LEN + 1 + DUMMY_BYTES];
++	u8 point_data[POINT_DATA_LEN + 1 + DUMMY_BYTES] = { 0 };
+ 	uint8_t fw_state[7];
+ 	uint32_t position = 0;
+ 	uint32_t input_x = 0;
+@@ -907,13 +1004,21 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
+ 	mutex_lock(&ts->lock);
+ 
+ 	if (ts->dev_pm_suspend) {
+-		ret = wait_for_completion_timeout(&ts->dev_pm_suspend_completion, msecs_to_jiffies(500));
++		/*
++		 * PCIe/MHI/ath12k s2idle resume on TB323FU takes ~1.0-1.1 s
++		 * before the SPI bus is ready to read the gesture packet.
++		 */
++		ret = wait_for_completion_timeout(&ts->dev_pm_suspend_completion,
++						  msecs_to_jiffies(NVT_PM_RESUME_TIMEOUT_MS));
+ 		if (!ret) {
+ 			NVT_ERR("system(spi) can't finished resuming procedure, skip it\n");
+ 			goto XFER_ERROR;
+ 		}
+ 	}
+ 
++	if (!bTouchIsAwake && !ts->wakeup_armed)
++		goto XFER_ERROR;
++
+ 	point_data[0] = 0x00;
+ 	ret = CTP_SPI_READ(ts->client, point_data, POINT_DATA_LEN + 1);
+ 	if (ret < 0) {
+@@ -948,6 +1053,25 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
+ 		goto XFER_ERROR;
+ 	}
+ 
++	if (!bTouchIsAwake) {
++		/*
++		 * A wake gesture is the only thing the chip can report while
++		 * the panel is off, and only a well formed double click may
++		 * take a wakeup event: any other packet has to leave s2idle
++		 * alone so that the system can fall back to sleep.
++		 */
++		if (nvt_ts_gesture_is_double_click(point_data) &&
++		    device_may_wakeup(&ts->client->dev)) {
++			NVT_LOG("gesture double-click wakeup\n");
++			pm_wakeup_event(&ts->client->dev, NVT_WAKEUP_HOLD_MS);
++			input_report_key(ts->gesture_input_dev, KEY_WAKEUP, 1);
++			input_sync(ts->gesture_input_dev);
++			input_report_key(ts->gesture_input_dev, KEY_WAKEUP, 0);
++			input_sync(ts->gesture_input_dev);
++		}
++		goto XFER_ERROR;
++	}
++
+ 	for (i = 0; i < ts->max_touch_num; i++) {
+ 		position = 1 + 6 * i;
+ 		input_id = (uint8_t)(point_data[position + 0] >> 3);
+@@ -1351,6 +1475,7 @@ static int32_t nvt_ts_probe(struct spi_device *client)
+ 	ts->input_dev->name = NVT_TS_NAME;
+ 	ts->input_dev->phys = ts->phys;
+ 	ts->input_dev->id.bustype = BUS_SPI;
++	ts->input_dev->dev.parent = &client->dev;
+ 
+ 	//---register input device---
+ 	ret = input_register_device(ts->input_dev);
+@@ -1403,6 +1528,32 @@ static int32_t nvt_ts_probe(struct spi_device *client)
+ 		}
+ 	} /* if (ts->pen_support) */
+ 
++	/*
++	 * A second, tiny input device carries the wake gesture key. KEY_WAKEUP
++	 * must not be advertised on the touchscreen itself, or udev sets
++	 * ID_INPUT_KEY=1 on it and libinput treats the touchscreen as a
++	 * keyboard as well.
++	 */
++	ts->gesture_input_dev = devm_input_allocate_device(&client->dev);
++	if (!ts->gesture_input_dev) {
++		ret = dev_err_probe(&client->dev, -ENOMEM,
++				    "allocate gesture input device failed\n");
++		goto err_int_request_failed;
++	}
++
++	ts->gesture_input_dev->name = NVT_GESTURE_NAME;
++	ts->gesture_input_dev->phys = NVT_GESTURE_PHYS;
++	ts->gesture_input_dev->id.bustype = BUS_SPI;
++	input_set_capability(ts->gesture_input_dev, EV_KEY, KEY_WAKEUP);
++
++	ret = input_register_device(ts->gesture_input_dev);
++	if (ret) {
++		dev_err_probe(&client->dev, ret,
++			      "register gesture input device (%s) failed\n",
++			      ts->gesture_input_dev->name);
++		goto err_int_request_failed;
++	}
++
+ 	//---set int-pin & request irq---
+ 	client->irq = gpio_to_irq(ts->irq_gpio);
+ 	if (client->irq) {
+@@ -1446,6 +1597,9 @@ static int32_t nvt_ts_probe(struct spi_device *client)
+ 
+ 	INIT_WORK(&ts->resume_work, nvt_resume_work);
+ 
++	if (client->irq > 0)
++		device_set_wakeup_capable(&client->dev, true);
++
+ 	bTouchIsAwake = 1;
+ 	NVT_LOG("end\n");
+ 
+@@ -1534,6 +1688,9 @@ static void nvt_ts_remove(struct spi_device *client)
+ #endif
+ 
+ 	nvt_irq_enable(false);
++	nvt_ts_disarm_irq_wake(ts);
++	WRITE_ONCE(ts->wakeup_armed, false);
++	device_init_wakeup(&client->dev, false);
+ 	free_irq(client->irq, ts);
+ 
+ 	mutex_destroy(&ts->xbuf_lock);
+@@ -1578,6 +1735,9 @@ static void nvt_ts_shutdown(struct spi_device *client)
+ 	NVT_LOG("Shutdown driver...\n");
+ 
+ 	nvt_irq_enable(false);
++	nvt_ts_disarm_irq_wake(ts);
++	WRITE_ONCE(ts->wakeup_armed, false);
++	device_init_wakeup(&client->dev, false);
+ 
+ 	mutex_destroy(&ts->pen_switch_lock);
+ 	destroy_workqueue(ts->event_wq);
+@@ -1601,30 +1761,37 @@ static void nvt_ts_shutdown(struct spi_device *client)
+ *******************************************************/
+ static int32_t nvt_ts_suspend(struct device *dev)
+ {
+-	uint8_t buf[4] = {0};
+ 	uint32_t i = 0;
++	bool wake;
++	bool irq_off;
+ 
+ 	if (!bTouchIsAwake) {
+ 		NVT_LOG("Touch is already suspend\n");
+ 		return 0;
+ 	}
+ 
++	wake = device_may_wakeup(dev) && ts->client->irq > 0;
++
+ 	pm_stay_awake(dev);
+ 	ts->ic_state = NVT_IC_SUSPEND_IN;
+ 
+-	nvt_irq_enable(false);
++	if (!wake)
++		nvt_irq_enable(false);
+ 
+ 	mutex_lock(&ts->lock);
+ 
+-	NVT_LOG("start\n");
++	NVT_LOG("start (wakeup=%d)\n", wake);
+ 
+ 	bTouchIsAwake = 0;
+ 
+-	/*---write command to enter "deep sleep mode"---*/
+-	buf[0] = EVENT_MAP_HOST_CMD;
+-	buf[1] = 0x11;
++	/* a failed arm leaves the chip in deep sleep: it must not interrupt */
++	irq_off = nvt_ts_set_wake_gesture(ts, wake) != 0;
++
+ 	mutex_unlock(&ts->lock);
+ 
++	if (irq_off)
++		nvt_irq_enable(false);
++
+ 	/* release all touches */
+ 	for (i = 0; i < ts->max_touch_num; i++) {
+ 		input_mt_slot(ts->input_dev, i);
+@@ -1689,6 +1856,9 @@ static int32_t nvt_ts_resume(struct device *dev)
+ 
+ 	ts->ic_state = NVT_IC_RESUME_IN;
+ 
++	nvt_ts_disarm_irq_wake(ts);
++	WRITE_ONCE(ts->wakeup_armed, false);
++
+ 	// please make sure display reset(RESX) sequence and mipi dsi cmds sent before this
+ 	if (nvt_update_firmware(ts->fw_name)) {
+ 		NVT_ERR("download firmware failed, ignore check fw state\n");
+@@ -1727,12 +1897,35 @@ static int panel_prepared(struct drm_panel_follower *follower)
+ 		return 0;
+ 	}
+ 
++	/* the panel has just reset the chip: no gesture packets until resume */
++	if (READ_ONCE(ts->wakeup_armed)) {
++		nvt_irq_enable(false);
++		WRITE_ONCE(ts->wakeup_armed, false);
++	}
++
+ 	flush_workqueue(ts->event_wq);
+ 	queue_work(ts->event_wq, &ts->resume_work);
+ 
+ 	return 0;
+ }
+ 
++/*
++ * Run nvt_ts_suspend() before MIPI DCS Display Off / Sleep In while the DSI
++ * video clock is still active so the TDDI reliably accepts the 0x13 wakeup
++ * gesture command; panel_unpreparing() remains an idempotent fallback.
++ */
++static int panel_disabling(struct drm_panel_follower *follower)
++{
++	struct nvt_ts_data *ts_data = container_of(follower, struct nvt_ts_data,
++						  panel_follower);
++
++	ts_data->panel_on = false;
++
++	if (ts_data->event_wq)
++		flush_workqueue(ts_data->event_wq);
++	return nvt_ts_suspend(&ts_data->client->dev);
++}
++
+ static int panel_unpreparing(struct drm_panel_follower *follower)
+ {
+ 	struct nvt_ts_data *ts = container_of(follower, struct nvt_ts_data, panel_follower);
+@@ -1746,6 +1939,7 @@ static int panel_unpreparing(struct drm_panel_follower *follower)
+ 
+ static struct drm_panel_follower_funcs nt36xxx_panel_follower_funcs = {
+ 	.panel_prepared = panel_prepared,
++	.panel_disabling = panel_disabling,
+ 	.panel_unpreparing = panel_unpreparing,
+ };
+ #endif
+@@ -1768,8 +1962,26 @@ MODULE_DEVICE_TABLE(of, nvt_match_table);
+ static int nvt_pm_suspend(struct device *dev)
+ {
+ 	NVT_LOG("system enters into pm_suspend");
++
++	/*
++	 * power/wakeup was disabled after the display went off: disarm. The
++	 * other direction waits for the next display off, the chip does not
++	 * take the wake gesture command once it is in deep sleep.
++	 */
++	if (!bTouchIsAwake && ts->irq_wake_enabled && !device_may_wakeup(dev)) {
++		mutex_lock(&ts->lock);
++		nvt_ts_set_wake_gesture(ts, false);
++		mutex_unlock(&ts->lock);
++
++		/* waits for nvt_ts_work_func(), which takes ts->lock */
++		nvt_irq_enable(false);
++	}
++
++	mutex_lock(&ts->lock);
+ 	ts->dev_pm_suspend = true;
+ 	reinit_completion(&ts->dev_pm_suspend_completion);
++	mutex_unlock(&ts->lock);
++
+ 	NVT_LOG("system enters into pm_suspend2");
+ 	return 0;
+ }
+diff --git a/drivers/input/touchscreen/nt36536/nt36xxx.h b/drivers/input/touchscreen/nt36536/nt36xxx.h
+index d7e793e79dc5a..daf3220a3980b 100644
+--- a/drivers/input/touchscreen/nt36536/nt36xxx.h
++++ b/drivers/input/touchscreen/nt36536/nt36xxx.h
+@@ -64,6 +64,13 @@
+ /* pen/touch coordinate units per mm on TB323FU (10x pixels, 1904x3040 at 8.8") */
+ #define NVT_UNITS_PER_MM 160
+ #define NVT_PEN_NAME "NVTCapacitivePen"
++/*
++ * The wake gesture key lives on its own input device: adding KEY_WAKEUP to
++ * the touchscreen would make udev set ID_INPUT_KEY=1 on it, and libinput
++ * would then treat the touchscreen as a keyboard too.
++ */
++#define NVT_GESTURE_NAME "NVTCapacitiveWakeGesture"
++#define NVT_GESTURE_PHYS "input/gesture"
+ 
+ //---Touch info.---
+ #define TOUCH_DEFAULT_NUM_X 60
+@@ -145,6 +152,8 @@ struct nvt_ts_data {
+ 	uint8_t *xbuf;
+ 	struct mutex xbuf_lock;
+ 	bool irq_enabled;
++	bool irq_wake_enabled;
++	bool wakeup_armed;
+ 	bool pen_support;
+ 	bool swap_xy;
+ 	uint8_t x_gang_num;
+@@ -152,6 +161,7 @@ struct nvt_ts_data {
+ 	struct input_dev *pen_input_dev;
+ 	bool pen_input_dev_enable;
+ 	int8_t pen_phys[32];
++	struct input_dev *gesture_input_dev;
+ 	int result_type;
+ 	int panel_index;
+ 	uint32_t chip_ver_trim_addr;
+@@ -170,6 +180,15 @@ typedef enum {
+ 	RESET_STATE_MAX  = 0xAF
+ } RST_COMPLETE_STATE;
+ 
++#define NVT_HOST_CMD_DEEP_SLEEP		0x11
++#define NVT_HOST_CMD_WAKEUP_GESTURE	0x13
++#define NVT_GESTURE_ID_DOUBLE_CLICK	0x0F
++#define NVT_GESTURE_ID_EXTENDED		0x1E
++#define NVT_GESTURE_EXT_SUBCMD		0x01
++#define NVT_GESTURE_DATA_LEN		64
++#define NVT_WAKEUP_HOLD_MS		5000
++#define NVT_PM_RESUME_TIMEOUT_MS	2000
++
+ typedef enum {
+     EVENT_MAP_HOST_CMD                      = 0x50,
+     EVENT_MAP_HANDSHAKING_or_SUB_CMD_BYTE   = 0x51,
