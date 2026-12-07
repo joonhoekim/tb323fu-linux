@@ -1,0 +1,41 @@
+From a9f23b314c0275b1ada8cec3df24809a8b9fab25 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Mon, 7 Dec 2026 12:15:44 +0900
+Subject: [PATCH] Input: aw86927 - stop a rumble replaced by a delayed click
+
+When a playing rumble effect is uploaded again as a short effect with a
+replay delay and played, the loop state is dropped but nothing stops the
+chip. The motor keeps running until the click starts, and for good if
+the effect is stopped during the delay.
+
+Queue a stop when the replaced loop was playing and the click is
+delayed. Without a delay the click command stops the chip itself.
+
+Signed-off-by: Joonhoe Kim <26rote@gmail.com>
+---
+ drivers/input/misc/aw86927.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/drivers/input/misc/aw86927.c b/drivers/input/misc/aw86927.c
+index b43deea9a130a..af1f9c694f554 100644
+--- a/drivers/input/misc/aw86927.c
++++ b/drivers/input/misc/aw86927.c
+@@ -1063,10 +1063,15 @@ static int aw86937_ff_playback(struct input_dev *dev, int effect_id, int value)
+ 
+ 	if (is_click) {
+ 		if (haptics->loop_id == effect_id) {
++			bool was_playing = haptics->loop_playing &&
++					   !haptics->click_active;
++
+ 			haptics->loop_id = -1;
+ 			haptics->loop_playing = false;
+ 			haptics->loop_infinite = false;
+ 			haptics->loop_count = 0;
++			if (was_playing && eff->replay.delay > 0)
++				aw86937_queue_cmd_locked(haptics, AW_CMD_STOP, 0);
+ 		}
+ 		haptics->click_id = effect_id;
+ 		haptics->click_mag = mag;
+-- 
+2.53.0
+
