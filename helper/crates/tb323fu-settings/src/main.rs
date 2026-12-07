@@ -47,10 +47,10 @@ const LED_PALETTE: [(&str, &str); 9] = [("Red", "#ff0000"), ("Orange", "#ff6000"
 const DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const DAY_LETTERS: [&str; 7] = ["M", "T", "W", "T", "F", "S", "S"];
 /// Every object the helper can export (for "N of M available").
-const KNOWN_FEATURES: usize = 14;
+const KNOWN_FEATURES: usize = 15;
 const DEBOUNCE: Duration = Duration::from_millis(400);
 /// The objects refresh() polls (the root object is polled first).
-const OBJECTS: [&str; 16] = ["Battery", "Refresh", "Gpu", "Torch", "LedRing", "Haptics", "Usb", "EmergencyKey", "Android", "Diagnostics", "Boot", "Thermal", "Memory", "Kernel", "HelperUpdate", "Mesa"];
+const OBJECTS: [&str; 17] = ["Battery", "Refresh", "Gpu", "Torch", "LedRing", "Haptics", "Usb", "Touch", "EmergencyKey", "Android", "Diagnostics", "Boot", "Thermal", "Memory", "Kernel", "HelperUpdate", "Mesa"];
 
 const CSS: &str = "
 .tag { font-size: smaller; font-weight: bold; padding: 2px 8px; border-radius: 999px;
@@ -482,6 +482,9 @@ struct Ui {
     // Haptics
     hap_group: adw::PreferencesGroup,
     hap_strength: adw::SpinRow,
+    // Touch
+    touch_group: adw::PreferencesGroup,
+    touch_tap: adw::SwitchRow,
     // Usb
     usb_wake: adw::SwitchRow,
     usb_charger: adw::SwitchRow,
@@ -706,6 +709,8 @@ impl Ui {
         let panel_group = group(&b, "Panel", "");
         group_help(&panel_group, "As on Android: from 55 °C panel temperature the brightness is held at 70% until it cools below 52 °C.");
         let panel_limit = switch(&panel_group, "Dim When the Panel Is Hot", "70% brightness from 55 °C");
+        let touch_group = group(&b, "Touch", "");
+        let touch_tap = switch(&touch_group, "Double Tap to Wake", "Tap the dark screen twice to wake the tablet");
 
         // Performance
         let (p_gpu, b) = page_box();
@@ -971,7 +976,7 @@ impl Ui {
         sidebar.set_selection_mode(gtk::SelectionMode::Single);
         let defs: [(&str, &str, &'static [&'static str], &gtk::ScrolledWindow, Option<&adw::Banner>); 10] = [
             ("Battery", "battery-good-symbolic", &["Battery"], &p_bat, None),
-            ("Display", "video-display-symbolic", &["Refresh", "Thermal"], &p_ref, None),
+            ("Display", "video-display-symbolic", &["Refresh", "Thermal", "Touch"], &p_ref, None),
             ("Performance", "power-profile-balanced-symbolic", &["Gpu", "Thermal", "Memory"], &p_gpu, Some(&me_banner)),
             ("Lights & Vibration", "display-brightness-symbolic", &["Torch", "LedRing", "Haptics"], &p_led, None),
             ("USB", "media-removable-symbolic", &["Usb"], &p_usb, None),
@@ -1131,6 +1136,8 @@ impl Ui {
             led_screen,
             hap_group,
             hap_strength,
+            touch_group,
+            touch_tap,
             usb_wake,
             usb_charger,
             usb_dev,
@@ -1606,6 +1613,7 @@ impl Ui {
             t.connect_toggled(move |_| ui.send_full_by());
         }
         self.switch_sends(&self.usb_charger, "Usb", "SetChargerWake");
+        self.switch_sends(&self.touch_tap, "Touch", "SetTapToWake");
         self.switch_sends(&self.mem_zram, "Memory", "SetZram");
 
         // USB
@@ -1836,6 +1844,10 @@ impl Ui {
         self.hap_group.set_visible(present("Haptics"));
         if let Some(h) = p("Haptics") {
             set_spin(&self.hap_strength, dbus::u(h, "Strength").map(f64::from));
+        }
+        self.touch_group.set_visible(present("Touch"));
+        if let Some(t) = p("Touch") {
+            set_switch(&self.touch_tap, dbus::b(t, "TapToWake"));
         }
         if let Some(u) = p("Usb") {
             set_switch(&self.usb_wake, dbus::b(u, "WakeEnabled"));

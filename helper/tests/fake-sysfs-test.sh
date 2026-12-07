@@ -42,6 +42,7 @@ mk $G/min_freq 160000000; mk $G/max_freq 1200000000
 mk $G/available_frequencies "160000000 461000000 726000000 1200000000"
 # USB
 mk /sys/bus/platform/devices/a600000.usb/power/wakeup disabled
+mk /sys/bus/spi/devices/spi0.0/power/wakeup disabled
 mk /sys/kernel/config/usb_gadget/g1/UDC a600000.usb; mkdir -p $R/sys/class/udc/a600000.usb
 # Android
 mk /etc/android-boot.sha256 "$(printf '%064d' 7)"
@@ -266,6 +267,7 @@ $C memory zram off 2>/dev/null && bad "zram off without the platform unit accept
 $C memory zram size 100 2>/dev/null && bad "zram size 100 accepted" || ok "zram size 100 refused"
 
 $C usb wake on && check "usb wake" /sys/bus/platform/devices/a600000.usb/power/wakeup enabled
+$C touch tap-to-wake on && check "double tap to wake" /sys/bus/spi/devices/spi0.0/power/wakeup enabled
 $C usb charger-wake off && check "charger wake off (battery)" $B/power/wakeup disabled
 check "charger wake off (UCSI source)" $U/power/wakeup disabled
 $C usb charger-wake on && check "charger wake on" $U/power/wakeup enabled
@@ -297,6 +299,7 @@ restart() {
 	for i in 1 2 3 4 5 6 7 8 9 10; do $BIN/tb323fu-ctl --session versions >/dev/null 2>&1 && break; sleep 0.3; done
 }
 echo disabled > $R/sys/bus/platform/devices/a600000.usb/power/wakeup; echo disabled > $R$U/power/wakeup
+echo disabled > $R/sys/bus/spi/devices/spi0.0/power/wakeup
 echo 1 > $R/sys/devices/system/cpu/cpufreq/boost
 echo 1 > $R$P/idle_refresh_policy; echo 1000 > $R$P/idle_refresh_ms60; echo 5000 > $R$P/idle_refresh_ms30
 echo 160000000 > $R$G/min_freq; echo 50000 > $R$Q/trip_point_8_temp; echo 99 > $R$L/brightness
@@ -305,6 +308,7 @@ mk $T/thermal_zone58/temp 50000
 restart
 check "restart re-applies charge limit" $B/charge_control_end_threshold 60
 check "restart re-applies usb wake" /sys/bus/platform/devices/a600000.usb/power/wakeup enabled
+check "restart re-applies double tap to wake" /sys/bus/spi/devices/spi0.0/power/wakeup enabled
 check "restart re-applies CPU boost off" /sys/devices/system/cpu/cpufreq/boost 0
 check "restart re-applies the refresh policy" $P/idle_refresh_policy 2
 check "restart re-applies the idle timings" $P/idle_refresh_ms60 3000

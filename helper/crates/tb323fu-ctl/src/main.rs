@@ -8,7 +8,7 @@ use zbus::zvariant::{OwnedValue, Value};
 
 const BUS: &str = "io.github.joonhoekim.OpenDeviceHelper1";
 const ROOT: &str = "/io/github/joonhoekim/OpenDeviceHelper1";
-const OBJECTS: [&str; 15] = ["Battery", "Android", "Torch", "LedRing", "Refresh", "Gpu", "Usb", "EmergencyKey", "Diagnostics", "Boot", "Thermal", "Haptics", "Memory", "Kernel", "HelperUpdate"];
+const OBJECTS: [&str; 16] = ["Battery", "Android", "Torch", "LedRing", "Refresh", "Gpu", "Usb", "Touch", "EmergencyKey", "Diagnostics", "Boot", "Thermal", "Haptics", "Memory", "Kernel", "HelperUpdate"];
 
 const USAGE: &str = "usage: tb323fu-ctl [--json] [--session] COMMAND
 
@@ -44,6 +44,7 @@ const USAGE: &str = "usage: tb323fu-ctl [--json] [--session] COMMAND
   usb [wake on|off|dev on|off|charger-wake on|off]
                                  USB device wakeup, developer USB access, wake when a charger is plugged in or out;
                                  without arguments also the USB-C port roles
+  touch [tap-to-wake on|off]      a double tap on the dark screen wakes the tablet (off by default)
   memory [zram [status]]          compressed swap in RAM (zram): device, size, stored and compressed, swappiness
   memory zram on|off             switch it on or off (on by default; the platform's tb323fu-zram.service)
   memory zram size MIB|ram       its uncompressed size (256..65536 MiB, default ram = the RAM size)
@@ -1007,6 +1008,11 @@ fn run(args: &[String]) -> i32 {
             (Some("wake"), Some(b)) => c.call("Usb", "SetWake", &(b,)),
             (Some("dev"), Some(b)) => c.call("Usb", "SetDevMode", &(b,)),
             (Some("charger-wake"), Some(b)) => c.call("Usb", "SetChargerWake", &(b,)),
+            _ => usage(),
+        },
+        "touch" => match (rest.first().copied(), onoff(rest.get(1))) {
+            (None, _) => c.show(&["Touch"]),
+            (Some("tap-to-wake"), Some(b)) => c.call("Touch", "SetTapToWake", &(b,)),
             _ => usage(),
         },
         "memory" => match (rest.first().copied(), rest.get(1).copied()) {

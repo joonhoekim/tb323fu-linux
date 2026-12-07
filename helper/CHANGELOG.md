@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Double tap to wake:** a switch for waking the tablet with a double tap on the dark screen (Display page,
+  `tb323fu-ctl touch tap-to-wake on|off`, `[touch] tap_to_wake`). Off by default; shown on kernels that have the
+  gesture (kernel-t71 and later). Enabling applies from the next time the display goes off.
+
 Platform files:
 
 - **Sensors after boot on every distribution:** iio-sensor-proxy is started again when it exits, as it does when it

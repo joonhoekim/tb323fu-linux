@@ -51,7 +51,8 @@ without its coupling to Ubuntu, GNOME and apt.
   - **Battery:** charge limit and recharge gap, Bypass Charging (Charge Current method keeps the charger at full power,
     Charge Limit lets it drop to 5 V), Restart Stalled Charging, "charge to 100 % by" a time and weekdays, battery and
     charger state.
-  - **Display:** refresh policy, idle timing presets or custom times, panel heat protection.
+  - **Display:** refresh policy, idle timing presets or custom times, panel heat protection, double tap to wake
+    (kernels with the gesture).
   - **Performance:** profile (power-saver / balanced / performance) with CPU and GPU limits, low-latency Wi-Fi, thermal
     profile, CPU boost, compressed swap ([zram](after-install.md#swap-zram)), temperatures, Graphics Drivers
     ([Mesa](#graphics-drivers-mesa)).

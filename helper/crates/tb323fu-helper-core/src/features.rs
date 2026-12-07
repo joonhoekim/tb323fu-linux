@@ -588,6 +588,24 @@ pub fn gpu_limits_valid(min_mhz: u32, max_mhz: u32) -> Res<()> {
     Ok(())
 }
 
+// ---------------------------------------------------------------- touch
+
+/// The touchscreen's wakeup switch: enabled = a double tap on the dark screen
+/// wakes the tablet. Absent on kernels without the wake gesture.
+pub fn tap_wake_file() -> PathBuf {
+    sys::path("/sys/bus/spi/devices/spi0.0/power/wakeup")
+}
+
+pub fn tap_wake() -> Option<bool> {
+    sys::read_opt(&tap_wake_file()).map(|s| s == "enabled")
+}
+
+/// Takes effect the next time the display goes off when enabling, at once
+/// when disabling.
+pub fn set_tap_wake(on: bool) -> Res<()> {
+    sys::write(&tap_wake_file(), if on { "enabled" } else { "disabled" }).map_err(|e| werr("double tap to wake", e))
+}
+
 // ---------------------------------------------------------------- USB
 
 pub fn usb_wake_file() -> PathBuf {

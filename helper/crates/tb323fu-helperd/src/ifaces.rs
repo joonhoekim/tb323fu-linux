@@ -30,6 +30,7 @@ pub const P_LEDRING: &str = "/io/github/joonhoekim/OpenDeviceHelper1/LedRing";
 pub const P_REFRESH: &str = "/io/github/joonhoekim/OpenDeviceHelper1/Refresh";
 pub const P_GPU: &str = "/io/github/joonhoekim/OpenDeviceHelper1/Gpu";
 pub const P_USB: &str = "/io/github/joonhoekim/OpenDeviceHelper1/Usb";
+pub const P_TOUCH: &str = "/io/github/joonhoekim/OpenDeviceHelper1/Touch";
 pub const P_EMERGENCY: &str = "/io/github/joonhoekim/OpenDeviceHelper1/EmergencyKey";
 pub const P_DIAG: &str = "/io/github/joonhoekim/OpenDeviceHelper1/Diagnostics";
 pub const P_BOOT: &str = "/io/github/joonhoekim/OpenDeviceHelper1/Boot";
@@ -1309,6 +1310,35 @@ impl Thermal {
     /// The performance profile ended by itself (a battery or the board too hot).
     #[zbus(signal)]
     pub async fn profile_fallback(em: &SignalEmitter<'_>, reason: &str) -> zbus::Result<()>;
+}
+
+// ------------------------------------------------------------------ Touch
+
+pub struct Touch(pub Arc<Shared>);
+
+impl Snapshot for Touch {
+    const IFACE: &'static str = "io.github.joonhoekim.OpenDeviceHelper1.Touch";
+    const PROPS: &'static [&'static str] = &["TapToWake"];
+    fn snapshot(&self) -> String {
+        format!("{:?}", f::tap_wake())
+    }
+}
+
+#[interface(name = "io.github.joonhoekim.OpenDeviceHelper1.Touch")]
+impl Touch {
+    /// a double tap on the dark screen wakes the tablet
+    #[zbus(property)]
+    fn tap_to_wake(&self) -> bool {
+        f::tap_wake().unwrap_or(false)
+    }
+    async fn set_tap_to_wake(&self, on: bool, #[zbus(header)] hdr: Header<'_>, #[zbus(connection)] conn: &zbus::Connection,
+        #[zbus(signal_emitter)] em: SignalEmitter<'_>) -> fdo::Result<()> {
+        polkit::check(conn, &hdr, "tap-wake", self.0.no_polkit).await?;
+        f::set_tap_wake(on).map_err(failed)?;
+        self.0.update(|c| c.touch.tap_to_wake = on);
+        invalidate(&em, Self::IFACE, Self::PROPS).await;
+        Ok(())
+    }
 }
 
 // ------------------------------------------------------------------ Haptics

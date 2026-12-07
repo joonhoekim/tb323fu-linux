@@ -27,6 +27,7 @@ pub struct Config {
     pub wifi: Wifi,
     pub haptics: Haptics,
     pub usb: Usb,
+    pub touch: Touch,
     pub memory: Memory,
     pub kernel: Kernel,
 }
@@ -253,6 +254,13 @@ pub struct Usb {
     pub charger_wake: Option<bool>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct Touch {
+    /// a double tap on the dark screen wakes the tablet (off by default)
+    pub tap_to_wake: bool,
+}
+
 impl Default for Battery {
     fn default() -> Self {
         Battery {
@@ -311,6 +319,7 @@ impl Default for Config {
             wifi: Wifi::default(),
             haptics: Haptics::default(),
             usb: Usb::default(),
+            touch: Touch::default(),
             memory: Memory::default(),
             kernel: Kernel::default(),
         }

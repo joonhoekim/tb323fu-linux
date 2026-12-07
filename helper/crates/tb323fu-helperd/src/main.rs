@@ -642,6 +642,9 @@ fn apply_startup(s: &Shared) {
     if let (Some(on), Some(_)) = (c.usb.charger_wake, f::charger_wake()) {
         let _ = f::set_charger_wake(on);
     }
+    if f::tap_wake().is_some() {
+        let _ = f::set_tap_wake(c.touch.tap_to_wake);
+    }
     if let Some(on) = c.usb.dev_mode {
         if f::gadget().is_some() {
             let _ = f::set_dev_mode(on);
@@ -683,13 +686,14 @@ async fn run(no_polkit: bool, session: bool) -> zbus::Result<()> {
     let has_refresh = f::refresh_available();
     let has_gpu = f::gpu_dir().exists() || perf::cpu_limits_available();
     let has_usb = f::usb_wake().is_some() || f::gadget().is_some() || f::charger_wake().is_some();
+    let has_touch = f::tap_wake().is_some();
     let has_boot = !tb323fu_helper_core::boot::partitions().is_empty();
     let has_thermal = f::thermal().is_some() || perf::thermal_profile_available();
     let has_kernel = tb323fu_helper_core::kernel::find_device().is_ok();
     let has_haptics = !tb323fu_helper_core::haptics::motors().is_empty();
     let has_memory = mem::unit_installed() || mem::declarative() || mem::status().device.is_some();
     for (on, name) in [(has_battery, "Battery"), (has_android, "Android"), (has_torch, "Torch"), (has_ledring, "LedRing"),
-        (has_refresh, "Refresh"), (has_gpu, "Gpu"), (has_usb, "Usb"), (true, "EmergencyKey"), (true, "Diagnostics"), (has_boot, "Boot"),
+        (has_refresh, "Refresh"), (has_gpu, "Gpu"), (has_usb, "Usb"), (has_touch, "Touch"), (true, "EmergencyKey"), (true, "Diagnostics"), (has_boot, "Boot"),
         (has_thermal, "Thermal"), (has_kernel, "Kernel"), (has_haptics, "Haptics"), (has_memory, "Memory")] {
         if on {
             features.push(name.to_string());
@@ -762,6 +766,9 @@ async fn run(no_polkit: bool, session: bool) -> zbus::Result<()> {
     if has_haptics {
         b = b.serve_at(P_HAPTICS, Haptics(shared.clone()))?;
     }
+    if has_touch {
+        b = b.serve_at(P_TOUCH, Touch(shared.clone()))?;
+    }
     if has_memory {
         b = b.serve_at(P_MEMORY, Memory(shared.clone()))?;
     }
@@ -788,6 +795,10 @@ async fn run(no_polkit: bool, session: bool) -> zbus::Result<()> {
                 let _ = f::set_charger_wake(cw);
             }
         }
+        let want = shared.cfg().touch.tap_to_wake;
+        if f::tap_wake().is_some_and(|w| w != want) {
+            let _ = f::set_tap_wake(want);
+        }
         if has_battery {
             let before = last.get(P_BATTERY).cloned();
             watch::<Battery>(&conn, P_BATTERY, &mut last).await;
@@ -803,6 +814,7 @@ async fn run(no_polkit: bool, session: bool) -> zbus::Result<()> {
         if has_refresh { watch::<Refresh>(&conn, P_REFRESH, &mut last).await; }
         if has_gpu { watch::<Gpu>(&conn, P_GPU, &mut last).await; }
         if has_usb { watch::<Usb>(&conn, P_USB, &mut last).await; }
+        if has_touch { watch::<Touch>(&conn, P_TOUCH, &mut last).await; }
         watch::<EmergencyKey>(&conn, P_EMERGENCY, &mut last).await;
         watch::<Diagnostics>(&conn, P_DIAG, &mut last).await;
         watch::<selfupdate::HelperUpdate>(&conn, selfupdate::P_HELPER_UPDATE, &mut last).await;

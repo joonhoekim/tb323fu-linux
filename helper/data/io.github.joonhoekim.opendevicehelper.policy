@@ -90,6 +90,12 @@
     <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>yes</allow_active></defaults>
   </action>
 
+  <action id="io.github.joonhoekim.opendevicehelper.tap-wake">
+    <description>Allow or forbid waking up with a double tap on the screen</description>
+    <message>Authentication is required to change the wakeup sources</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>yes</allow_active></defaults>
+  </action>
+
   <action id="io.github.joonhoekim.opendevicehelper.dev-mode">
     <description>Enable or disable developer USB access (network and root console)</description>
     <message>Authentication is required to change developer USB access</message>
