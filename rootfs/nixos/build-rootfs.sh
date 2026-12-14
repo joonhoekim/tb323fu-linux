@@ -102,10 +102,12 @@ if [ -n "$MODULES_FROM" ]; then
 	rm -f "$WORK/kernel/modules/$v/build" "$WORK/kernel/modules/$v/source"
 	kmods="./kernel/modules + $(nixstr "/$v")"
 fi
-kconfig=null
+# no line when there is none: the option's default (kernel/config/reference.config) applies, where null would
+# leave every CONFIG_ unset
+kconfig=
 if [ -e "$KCONFIG_FROM" ]; then
 	case $KCONFIG_FROM in *.gz) gzip -dc "$KCONFIG_FROM" ;; *) cat "$KCONFIG_FROM" ;; esac > "$WORK/kernel/config"
-	kconfig=./kernel/config
+	kconfig='    kernel.config = ./kernel/config;'
 fi
 fw=null
 rm -rf "$WORK/firmware"
@@ -138,7 +140,7 @@ cat > "$WORK/local.nix" <<EOF
   tb323fu.rootfs = {
     partlabel = $(nixstr "$ROOT_PARTLABEL");
     kernel.modules = $kmods;
-    kernel.config = $kconfig;
+$kconfig
     firmware = $fw;
     desktop = $(nixstr "$DESKTOP");
     user = $user;

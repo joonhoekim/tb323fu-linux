@@ -47,8 +47,11 @@ in {
     };
     kernel.config = mkOption {
       type = types.nullOr types.path;
-      default = null;
-      description = "That kernel's configuration (zcat /proc/config.gz), for NixOS modules that query boot.kernelPackages.kernel.config.";
+      # Without a configuration every CONFIG_ reads as unset, and NixOS modules that check one fail to
+      # evaluate: the firewall asserts IP_NF_MATCH_RPFILTER when checkReversePath is set (tailscale sets it).
+      default = ../../kernel/config/reference.config;
+      defaultText = lib.literalExpression "../../kernel/config/reference.config";
+      description = "That kernel's configuration (zcat /proc/config.gz), for NixOS modules that query boot.kernelPackages.kernel.config. The default is the release kernel's, kernel/config/reference.config.";
     };
     firmware = mkOption {
       type = types.nullOr types.path;
