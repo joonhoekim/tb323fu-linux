@@ -1,0 +1,30 @@
+From bf5d6c6f0407c1111acf1a5f8b9dbfbe441adcfd Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Tue, 15 Dec 2026 17:31:33 +0900
+Subject: [PATCH] media: i2c: s5kjns: limit the analogue gain to 64x
+
+The image of the S5KJNS follows the analogue gain register from 0x0020
+(1x) to 0x0800 (64x). Codes from there up to the 0x0a00 (80x) the driver
+allows give the same image: at 1600 lines of exposure the raw mean above
+the black level is 123.1 at 0x0800, 123.3 at 0x0900 and 123.4 at 0x0a00.
+An exposure regulation that trusts the range asks for brightness it
+cannot get.
+
+Signed-off-by: Joonhoe Kim <26rote@gmail.com>
+---
+ drivers/media/i2c/s5kjns.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/media/i2c/s5kjns.c b/drivers/media/i2c/s5kjns.c
+index 248655475..7aab8219c 100644
+--- a/drivers/media/i2c/s5kjns.c
++++ b/drivers/media/i2c/s5kjns.c
+@@ -45,7 +45,7 @@
+ /* Analogue gain: linear, reg = real * 32 */
+ #define S5KJNS_REG_AGAIN	CCI_REG16(0x0204)
+ #define S5KJNS_AGAIN_MIN	0x0020	/* 1x  */
+-#define S5KJNS_AGAIN_MAX	0x0a00	/* 80x */
++#define S5KJNS_AGAIN_MAX	0x0800	/* 64x */
+ 
+ /* Digital gain: reg = real * 256 */
+ #define S5KJNS_REG_DGAIN	CCI_REG16(0x020e)
