@@ -22,7 +22,7 @@ column names the source; see that tree's history for the individual authors.
 0208 is held for pull request #58. Numbers 0038, 0062 and 0223 are free (replaced by 0217-0222, by 0231-0235 and by 0224-0226). Numbers 0067-0071, 0135, 0136, 0140 and 0149 are free (0135, 0136 and 0149 were the earlier versions of 0212 and 0213): those patches are in v7.3 and were dropped when the base moved from v7.3-rc4 to v7.3.
 
 `sha256` is the first 16 hex digits of the SHA-256 of the patch file as stored here.
-0111-0114, 0116-0119, 0128-0139, 0141-0154, 0156 and 0200-0203, 0205, 0210, 0212-0215, 0227, 0228, 0230, 0236, 0238, 0239, 0245, 0247, 0249 are this project's own patches, signed off by the author (`Signed-off-by: Joonhoe Kim`).
+0111-0114, 0116-0119, 0128-0139, 0141-0154, 0156 and 0200-0203, 0205, 0210, 0212-0215, 0227, 0228, 0230, 0236, 0238, 0239, 0245, 0247, 0249, 0250 are this project's own patches, signed off by the author (`Signed-off-by: Joonhoe Kim`).
 
 | # | Subject | Author (`From:`) | Origin | Status | sha256 |
 |---|---|---|---|---|---|
@@ -260,6 +260,7 @@ column names the source; see that tree's history for the individual authors.
 | `0247` | drm/panel: novatek-nt36523: leave reset alone when the baldur panel is unprepared | Joonhoe Kim | this project | local | `476e9c827ce31b72` |
 | `0248` | Input: nt36536 - add double-tap-to-wake (DT2W) via power/wakeup | Zeknes | this project | local | `a427dc0855dd3bf6` |
 | `0249` | media: i2c: s5kjns: limit the analogue gain to 64x | Joonhoe Kim | this project | local | `745e139010b4a14b` |
+| `0250` | PM / devfreq: qcom-memlat: do not poll the CPUCP votes by default | Joonhoe Kim | this project (follow-up to 0126) | local | `d7fe30f7860080f9` |
 
 [^0019-ours]: Replaces this project's own [0019](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t63/kernel/patches/0019-arm64-dts-qcom-kaanapali-add-the-second-DSI-controll.patch) (up to `kernel-t63`), which added the same two nodes but did not feed the PHY clocks to the display clock controller.
 [^0230-v1]: The first version in `kernel-t70`, [0230](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t70/kernel/patches/0230-arm64-dts-qcom-kaanapali-give-the-DCC-TPDM-a-fixed-p.patch) by the reporter, gave the TPDM a fixed peripheral ID; upstream review pointed out that the ID was invented, so the node is now marked failed.
