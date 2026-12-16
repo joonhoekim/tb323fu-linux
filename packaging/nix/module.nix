@@ -243,6 +243,9 @@ in {
       systemd.services.tb323fu-helperd = {
         wantedBy = [ "multi-user.target" ];
         path = toolPath ++ [ platform ];
+        # restart after systemd has the new unit, not stop before: in between, a D-Bus
+        # call (GNOME extension, settings app) would start the old version again
+        stopIfChanged = false;
       };
       systemd.tmpfiles.rules = [ "C /etc/tb323fu/helper.toml - - - - ${initialHelperToml}" ];
     })

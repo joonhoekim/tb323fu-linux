@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **NixOS: the new helper runs after a system switch.** A D-Bus call during the switch could start the old version
+  again, which then kept running until the next boot.
+
 ## 0.4.12 — 2026-12-16
 
 - **Debian and Ubuntu: a package with the patched libcamera**, `tb323fu-libcamera`
