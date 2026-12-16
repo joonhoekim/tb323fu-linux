@@ -122,3 +122,8 @@ path = "firmware/audio/LENOVO-TB323FU-tplg.bin"
 precedence = "closest"
 SPDX-FileCopyrightText = ["Linaro Ltd", "2026 Joonhoe Kim"]
 SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = ["packaging/libcamera/debian/copyright", "packaging/libcamera/debian/source/format"]
+SPDX-FileCopyrightText = "2026 Joonhoe Kim"
+SPDX-License-Identifier = "MIT"

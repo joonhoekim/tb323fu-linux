@@ -6,7 +6,8 @@ small fixed steps, and it has no autofocus.
 
 The NixOS module (`services.tb323fu.camera.libcamera`, on by default) builds PipeWire and WirePlumber against libcamera 0.8.0 with these
 patches ([`packaging/nix/libcamera.nix`](../../packaging/nix/libcamera.nix)); `services.tb323fu.camera.mainsFrequency` selects the 50 Hz
-flicker period. Other distributions keep their own libcamera for now. To build it there, apply the patches to the 0.8.0 sources in the
+flicker period. For Debian and Ubuntu there is a package, [`packaging/libcamera`](../../packaging/libcamera/README.md)
+(experimental). Elsewhere, apply the patches to the 0.8.0 sources in the
 order of their numbers. The tuning files are part of the [platform files](../platform/README.md) (`libcamera/ipa-patched/softisp/`).
 
 | Patch | What it does |
