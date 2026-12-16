@@ -8,7 +8,7 @@ use zbus::zvariant::{OwnedValue, Value};
 
 const BUS: &str = "io.github.joonhoekim.OpenDeviceHelper1";
 const ROOT: &str = "/io/github/joonhoekim/OpenDeviceHelper1";
-const OBJECTS: [&str; 16] = ["Battery", "Android", "Torch", "LedRing", "Refresh", "Gpu", "Usb", "Touch", "EmergencyKey", "Diagnostics", "Boot", "Thermal", "Haptics", "Memory", "Kernel", "HelperUpdate"];
+const OBJECTS: [&str; 17] = ["Battery", "Android", "Camera", "Torch", "LedRing", "Refresh", "Gpu", "Usb", "Touch", "EmergencyKey", "Diagnostics", "Boot", "Thermal", "Haptics", "Memory", "Kernel", "HelperUpdate"];
 
 const USAGE: &str = "usage: tb323fu-ctl [--json] [--session] COMMAND
 
@@ -26,6 +26,7 @@ const USAGE: &str = "usage: tb323fu-ctl [--json] [--session] COMMAND
   bypass current MA              charge current for the current way (50..1000, default 100)
   android [--yes]                show, or with --yes restart into Android now
   android require-auth on|off    ask for authentication before switching (admin)
+  camera                         which libcamera the cameras use: patched, installed (from the next login), distribution
   torch [on|off|toggle|level N]
   ledring [charge|solid|breathe|chase|rainbow|off|brightness N|low PERCENT]
   ledring color #RRGGBB|speed MS|charge-override on|off|notify on|off|off-with-screen on|off
@@ -892,6 +893,7 @@ fn run(args: &[String]) -> i32 {
             },
             _ => usage(),
         },
+        "camera" => c.show(&["Camera"]),
         "torch" => match rest.first().copied() {
             None => c.show(&["Torch"]),
             Some("on") => c.call("Torch", "Set", &(true,)),

@@ -47,10 +47,10 @@ const LED_PALETTE: [(&str, &str); 9] = [("Red", "#ff0000"), ("Orange", "#ff6000"
 const DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const DAY_LETTERS: [&str; 7] = ["M", "T", "W", "T", "F", "S", "S"];
 /// Every object the helper can export (for "N of M available").
-const KNOWN_FEATURES: usize = 15;
+const KNOWN_FEATURES: usize = 16;
 const DEBOUNCE: Duration = Duration::from_millis(400);
 /// The objects refresh() polls (the root object is polled first).
-const OBJECTS: [&str; 17] = ["Battery", "Refresh", "Gpu", "Torch", "LedRing", "Haptics", "Usb", "Touch", "EmergencyKey", "Android", "Diagnostics", "Boot", "Thermal", "Memory", "Kernel", "HelperUpdate", "Mesa"];
+const OBJECTS: [&str; 18] = ["Battery", "Camera", "Refresh", "Gpu", "Torch", "LedRing", "Haptics", "Usb", "Touch", "EmergencyKey", "Android", "Diagnostics", "Boot", "Thermal", "Memory", "Kernel", "HelperUpdate", "Mesa"];
 
 const CSS: &str = "
 .tag { font-size: smaller; font-weight: bold; padding: 2px 8px; border-radius: 999px;
@@ -517,6 +517,7 @@ struct Ui {
     ab_kernel: LongInfo,
     ab_series: LongInfo,
     ab_features: LongInfo,
+    ab_camera: adw::ActionRow,
     ab_fw: adw::ExpanderRow,
     ab_fw_rows: RefCell<Vec<adw::ActionRow>>,
     ab_fw_last: RefCell<Option<Vec<(String, String)>>>,
@@ -917,6 +918,9 @@ impl Ui {
         let ab_kernel = info_long(&g, "Kernel", &toasts);
         let ab_series = info_long(&g, "Patch Series", &toasts);
         let ab_features = info_long(&g, "Features", &toasts);
+        let ab_camera = adw::ActionRow::builder().title("Camera Software").build();
+        ab_camera.set_visible(false);
+        g.add(&ab_camera);
         let g = group(&b, "Firmware", "Files from your tablet, checked against the manifest.");
         let ab_fw = adw::ExpanderRow::builder().title("Firmware Files").build();
         g.add(&ab_fw);
@@ -1164,6 +1168,7 @@ impl Ui {
             ab_kernel,
             ab_series,
             ab_features,
+            ab_camera,
             ab_fw,
             ab_fw_rows: RefCell::new(Vec::new()),
             ab_fw_last: RefCell::new(None),
@@ -1826,6 +1831,14 @@ impl Ui {
         self.mem_group.set_visible(present("Memory"));
         if let Some(m) = p("Memory") {
             self.update_memory(m);
+        }
+        self.ab_camera.set_visible(present("Camera"));
+        if let Some(c) = p("Camera") {
+            self.ab_camera.set_subtitle(match dbus::s(c, "Libcamera").as_deref() {
+                Some("patched") => "Improved for this tablet",
+                Some("installed") => "Improved version installed, used after you log in again",
+                _ => "From the distribution. The package tb323fu-libcamera adds autofocus, steadier exposure and less noise",
+            });
         }
         self.torch_group.set_visible(present("Torch"));
         if let Some(t) = p("Torch") {

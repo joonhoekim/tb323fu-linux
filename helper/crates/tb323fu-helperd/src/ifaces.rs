@@ -11,6 +11,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tb323fu_helper_core::boot;
+use tb323fu_helper_core::camera;
 use tb323fu_helper_core::features as f;
 use tb323fu_helper_core::haptics;
 use tb323fu_helper_core::memory as mem;
@@ -26,6 +27,7 @@ pub const ROOT: &str = "/io/github/joonhoekim/OpenDeviceHelper1";
 pub const P_BATTERY: &str = "/io/github/joonhoekim/OpenDeviceHelper1/Battery";
 pub const P_ANDROID: &str = "/io/github/joonhoekim/OpenDeviceHelper1/Android";
 pub const P_TORCH: &str = "/io/github/joonhoekim/OpenDeviceHelper1/Torch";
+pub const P_CAMERA: &str = "/io/github/joonhoekim/OpenDeviceHelper1/Camera";
 pub const P_LEDRING: &str = "/io/github/joonhoekim/OpenDeviceHelper1/LedRing";
 pub const P_REFRESH: &str = "/io/github/joonhoekim/OpenDeviceHelper1/Refresh";
 pub const P_GPU: &str = "/io/github/joonhoekim/OpenDeviceHelper1/Gpu";
@@ -388,6 +390,7 @@ impl Android {
 // ------------------------------------------------------------------ Torch
 
 pub struct Torch(pub Arc<Shared>);
+pub struct Camera;
 
 impl Snapshot for Torch {
     const IFACE: &'static str = "io.github.joonhoekim.OpenDeviceHelper1.Torch";
@@ -439,6 +442,23 @@ impl Torch {
 // ------------------------------------------------------------------ LedRing
 
 pub struct LedRing(pub Arc<Shared>);
+
+impl Snapshot for Camera {
+    const IFACE: &'static str = "io.github.joonhoekim.OpenDeviceHelper1.Camera";
+    const PROPS: &'static [&'static str] = &["Libcamera"];
+    fn snapshot(&self) -> String {
+        camera::state().name().to_string()
+    }
+}
+
+#[interface(name = "io.github.joonhoekim.OpenDeviceHelper1.Camera")]
+impl Camera {
+    /// patched, installed (from the next login) or distribution
+    #[zbus(property)]
+    fn libcamera(&self) -> String {
+        camera::state().name().to_string()
+    }
+}
 
 impl Snapshot for LedRing {
     const IFACE: &'static str = "io.github.joonhoekim.OpenDeviceHelper1.LedRing";

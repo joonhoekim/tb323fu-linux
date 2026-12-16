@@ -7,6 +7,7 @@
 
 pub mod boot;
 pub mod bootimg;
+pub mod camera;
 pub mod config;
 pub mod features;
 pub mod haptics;

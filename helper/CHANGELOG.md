@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.4.12 — 2026-12-16
+
+- **Debian and Ubuntu: a package with the patched libcamera**, `tb323fu-libcamera`
+  ([`packaging/libcamera`](../packaging/libcamera/README.md), experimental): the camera improvements that NixOS got in
+  0.4.11. It is installed beside the distribution's libcamera and needs PipeWire 1.6 (Debian 13: from backports).
+- **About and `tb323fu-ctl camera` show which libcamera the cameras use:** the patched one, the patched one from the
+  next login, or the distribution's.
+
 ## 0.4.11 — 2026-12-16
 
 - **Double tap to wake:** a switch for waking the tablet with a double tap on the dark screen (Display page,

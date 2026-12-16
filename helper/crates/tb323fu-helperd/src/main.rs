@@ -693,7 +693,7 @@ async fn run(no_polkit: bool, session: bool) -> zbus::Result<()> {
     let has_haptics = !tb323fu_helper_core::haptics::motors().is_empty();
     let has_memory = mem::unit_installed() || mem::declarative() || mem::status().device.is_some();
     for (on, name) in [(has_battery, "Battery"), (has_android, "Android"), (has_torch, "Torch"), (has_ledring, "LedRing"),
-        (has_refresh, "Refresh"), (has_gpu, "Gpu"), (has_usb, "Usb"), (has_touch, "Touch"), (true, "EmergencyKey"), (true, "Diagnostics"), (has_boot, "Boot"),
+        (has_refresh, "Refresh"), (has_gpu, "Gpu"), (has_usb, "Usb"), (has_touch, "Touch"), (true, "EmergencyKey"), (true, "Diagnostics"), (true, "Camera"), (has_boot, "Boot"),
         (has_thermal, "Thermal"), (has_kernel, "Kernel"), (has_haptics, "Haptics"), (has_memory, "Memory")] {
         if on {
             features.push(name.to_string());
@@ -744,6 +744,7 @@ async fn run(no_polkit: bool, session: bool) -> zbus::Result<()> {
     }
     b = b.serve_at(P_EMERGENCY, EmergencyKey(shared.clone()))?;
     b = b.serve_at(P_DIAG, Diagnostics(shared.clone()))?;
+    b = b.serve_at(P_CAMERA, Camera)?;
     if has_boot {
         b = b.serve_at(P_BOOT, Boot::new(shared.clone()))?;
     }
@@ -810,6 +811,7 @@ async fn run(no_polkit: bool, session: bool) -> zbus::Result<()> {
         }
         if has_android { watch::<Android>(&conn, P_ANDROID, &mut last).await; }
         if has_torch { watch::<Torch>(&conn, P_TORCH, &mut last).await; }
+        watch::<Camera>(&conn, P_CAMERA, &mut last).await;
         if has_ledring { watch::<LedRing>(&conn, P_LEDRING, &mut last).await; }
         if has_refresh { watch::<Refresh>(&conn, P_REFRESH, &mut last).await; }
         if has_gpu { watch::<Gpu>(&conn, P_GPU, &mut last).await; }

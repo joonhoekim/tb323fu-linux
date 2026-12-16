@@ -26,6 +26,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.12" date="2026-12-16">
+      <description>
+        <p>Debian and Ubuntu: a package with a better camera. About shows which camera software is in use.</p>
+      </description>
+    </release>
     <release version="0.4.11" date="2026-12-16">
       <description>
         <p>A switch for waking the tablet with a double tap on the dark screen. NixOS: a better camera.</p>
