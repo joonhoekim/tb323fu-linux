@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.11 — 2026-12-16
+
 - **Double tap to wake:** a switch for waking the tablet with a double tap on the dark screen (Display page,
   `tb323fu-ctl touch tap-to-wake on|off`, `[touch] tap_to_wake`). Off by default; shown on kernels that have the
   gesture (kernel-t71 and later). Enabling applies from the next time the display goes off.

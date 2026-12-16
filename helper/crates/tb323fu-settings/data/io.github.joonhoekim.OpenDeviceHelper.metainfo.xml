@@ -26,6 +26,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.11" date="2026-12-16">
+      <description>
+        <p>A switch for waking the tablet with a double tap on the dark screen. NixOS: a better camera.</p>
+      </description>
+    </release>
     <release version="0.4.10" date="2026-11-22">
       <description>
         <p>Going back to Android leaves the Linux root clean, so the next start uses the chosen system.</p>
