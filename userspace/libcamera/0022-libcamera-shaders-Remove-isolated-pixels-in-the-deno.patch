@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Thu, 10 Dec 2026 04:40:12 +0900
+Subject: [PATCH] libcamera: shaders: Remove isolated pixels in the denoise
+ pass
+
+Single pixels far off their neighbours, from defective pixels and from
+the unsharp mask on noise peaks, showed as dark and bright dots: about
+4000 in a front camera frame against a few in the Windows output of the
+same scene. Keep the luma of the pixel within the range of its 8
+neighbours before filtering, and limit the overshoot of the sharpened
+luma to 30% of that range.
+---
+ src/libcamera/shaders/denoise.frag | 28 ++++++++++++++++++++++++++--
+ 1 file changed, 26 insertions(+), 2 deletions(-)
+
+diff --git a/src/libcamera/shaders/denoise.frag b/src/libcamera/shaders/denoise.frag
+index 66f6c61..26e1dd8 100644
+--- a/src/libcamera/shaders/denoise.frag
++++ b/src/libcamera/shaders/denoise.frag
+@@ -42,6 +42,24 @@ void main(void)
+ 	vec3 c = texture2D(tex_y, textureOut).rgb;
+ 	float y0 = dot(c, kLuma);
+ 
++	/*
++	 * Defective and impulse noise pixels: keep the luma within the range
++	 * of the 8 neighbours.
++	 */
++	float yMin = 1.0, yMax = 0.0;
++	for (int j = -1; j <= 1; j++) {
++		for (int i = -1; i <= 1; i++) {
++			if (i == 0 && j == 0)
++				continue;
++			float y = dot(texture2D(tex_y, textureOut + vec2(float(i), float(j)) * tex_step).rgb, kLuma);
++			yMin = min(yMin, y);
++			yMax = max(yMax, y);
++		}
++	}
++	float yc = clamp(y0, yMin, yMax);
++	c += yc - y0;
++	y0 = yc;
++
+ 	float gain = 1.0;
+ #if defined(APPLY_LSC)
+ 	/* Multiply by 8.0 for UQ<3, 5> -> float conversion */
+@@ -55,7 +73,8 @@ void main(void)
+ 	for (int j = -2; j <= 2; j++) {
+ 		for (int i = -2; i <= 2; i++) {
+ 			vec2 o = vec2(float(i), float(j));
+-			float y = dot(texture2D(tex_y, textureOut + o * tex_step).rgb, kLuma);
++			float y = (i == 0 && j == 0) ? y0 :
++				  dot(texture2D(tex_y, textureOut + o * tex_step).rgb, kLuma);
+ 			float ws = exp(-dot(o, o) / 4.5);
+ 			float d = y - y0;
+ 			float w = ws * exp(-d * d * inv2s2);
+@@ -121,7 +140,12 @@ void main(void)
+ 	/* The detail the bilateral filter kept, above the noise. */
+ 	float detail = yd - yg;
+ 	detail *= smoothstep(sigma * 0.5, sigma * 2.0, abs(detail));
+-	float y = yd + sharpen * detail;
++	/*
++	 * Limit the overshoot to a part of the range of the neighbours: edges
++	 * keep some, isolated noise turns into no dots.
++	 */
++	float margin = 0.3 * (yMax - yMin);
++	float y = clamp(yd + sharpen * detail, yMin - margin, yMax + margin);
+ 
+ 	/* Back to RGB from Y = (R + 2G + B) / 4, Cr = R - G, Cb = B - G. */
+ 	float g = y - 0.25 * (cd.x + cd.y);

@@ -8,6 +8,16 @@
 
 Platform files:
 
+- **Camera tuning for libcamera 0.8:** 0.8 looks for the tuning files in `ipa/softisp` instead of `ipa/simple`, so it
+  used neither. Both folders are installed now, and the files for 0.8 have color matrices: colors were pale without.
+- **NixOS: a better camera.** The module builds PipeWire and WirePlumber against libcamera 0.8.0 with the patches of
+  [`userspace/libcamera`](../userspace/libcamera/README.md) (`services.tb323fu.camera.libcamera`, on by default). The
+  exposure settles within half a second instead of four to more than ten, the rear camera focuses by itself in under a
+  second, the colors are right from the first picture, and there is noise reduction and lens shading correction. The
+  rear lens is powered only while the camera streams. `services.tb323fu.camera.mainsFrequency = 50` for 50 Hz lighting.
+  The tuning files for this libcamera are in `ipa-patched`; an unpatched one refuses them.
+- **NixOS: WirePlumber and PipeWire see the camera tuning.** The variable that names its folder was only set for login
+  shells, so camera apps ran without it.
 - **Sensors after boot on every distribution:** iio-sensor-proxy is started again when it exits, as it does when it
   starts before the sensor hub is up. The restart was only in the optional Debian/Ubuntu/Fedora drop-in, so on NixOS
   (and other roots without it) the accelerometer was missing after most boots until the proxy was restarted by hand.

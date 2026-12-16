@@ -55,7 +55,9 @@ them with `install.sh`; the Debian, Arch and Nix packages in `packaging/` carry 
 | `alsa/ucm2/conf.d/kaanapali/LENOVO-TB323FU.conf`, `alsa/ucm2/Lenovo/TB323FU/HiFi.conf` | ALSA UCM profile; without it PipeWire finds no usable device ("Dummy Output"). BSD-3-Clause like alsa-ucm-conf, to allow submitting it there |
 | `pipewire/pipewire.conf.d/60-tb323fu-speakers.conf` | the "Speakers" sink: high-pass, compressor, RMS power cap, limiter — the speaker protection Android does in its DSP (needs swh-plugins LADSPA) |
 | `wireplumber/wireplumber.conf.d/60-tb323fu-speaker-raw.conf` | name the unprotected raw sink as such and keep it from becoming the default |
-| `libcamera/ipa/simple/{s5kjns,gc08a8}.yaml` | black level for the rear and front sensors (libcamera simple pipeline) |
+| `libcamera/ipa/simple/{s5kjns,gc08a8}.yaml` | black level for the rear and front sensors (software ISP of libcamera 0.7) |
+| `libcamera/ipa/softisp/{s5kjns,gc08a8}.yaml` | the same for libcamera 0.8 and later, which looks in this folder, with color matrices |
+| `libcamera/ipa-patched/softisp/{s5kjns,gc08a8}.yaml` | for the [patched libcamera](../libcamera/README.md) only (`LIBCAMERA_IPA_CONFIG_PATH`): also lens shading, noise reduction, autofocus, gain limits and flicker period. An unpatched libcamera refuses these files |
 
 ### Command → `$PREFIX/bin`
 

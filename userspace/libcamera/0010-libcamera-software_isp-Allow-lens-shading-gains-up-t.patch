@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Thu, 10 Dec 2026 00:58:52 +0900
+Subject: [PATCH] libcamera: software_isp: Allow lens shading gains up to 8
+
+The lens shading gains are UQ2.6, at most 3.98. The corners of the
+OV13858 module of the Surface Pro 9 need up to 7.5. Use UQ3.5, which
+reaches 7.97 with steps of 1/32.
+---
+ include/libcamera/internal/software_isp/debayer_params.h | 8 ++++----
+ src/ipa/softisp/algorithms/lsc.h                         | 2 +-
+ src/libcamera/shaders/bayer_1x_packed.frag               | 8 ++++----
+ src/libcamera/shaders/bayer_unpacked.frag                | 4 ++--
+ 4 files changed, 11 insertions(+), 11 deletions(-)
+
+diff --git a/include/libcamera/internal/software_isp/debayer_params.h b/include/libcamera/internal/software_isp/debayer_params.h
+index 0954b00..9d0a726 100644
+--- a/include/libcamera/internal/software_isp/debayer_params.h
++++ b/include/libcamera/internal/software_isp/debayer_params.h
+@@ -43,11 +43,11 @@ struct DebayerParams {
+ 		std::array<uint8_t, kLscGridSize * kLscGridSize * kLscValuesPerCell>;
+ 	static constexpr auto identityLscLut = [] {
+ 		LscLookupTable lut = {};
+-		/* lut.fill(64) could be used, but it fails with older gcc versions */
++		/* lut.fill(32) could be used, but it fails with older gcc versions */
+ 		for (size_t i = 0; kLscValuesPerCell * i < lut.size(); i++) {
+-			lut[i * kLscValuesPerCell + 0] = 64; /* == UQ<2, 6>(1.0f).quantized() */
+-			lut[i * kLscValuesPerCell + 1] = 64;
+-			lut[i * kLscValuesPerCell + 2] = 64;
++			lut[i * kLscValuesPerCell + 0] = 32; /* == UQ<3, 5>(1.0f).quantized() */
++			lut[i * kLscValuesPerCell + 1] = 32;
++			lut[i * kLscValuesPerCell + 2] = 32;
+ 		}
+ 		return lut;
+ 	}();
+diff --git a/src/ipa/softisp/algorithms/lsc.h b/src/ipa/softisp/algorithms/lsc.h
+index 83ec5ae..6dcfbcb 100644
+--- a/src/ipa/softisp/algorithms/lsc.h
++++ b/src/ipa/softisp/algorithms/lsc.h
+@@ -39,7 +39,7 @@ public:
+ 		     ControlList &metadata) override;
+ 
+ private:
+-	LscAlgorithm<UQ<2, 6>> lscAlgo_;
++	LscAlgorithm<UQ<3, 5>> lscAlgo_;
+ 
+ 	std::vector<double> gridPos_;
+ 
+diff --git a/src/libcamera/shaders/bayer_1x_packed.frag b/src/libcamera/shaders/bayer_1x_packed.frag
+index 640ab1e..56063d6 100644
+--- a/src/libcamera/shaders/bayer_1x_packed.frag
++++ b/src/libcamera/shaders/bayer_1x_packed.frag
+@@ -238,11 +238,11 @@ void main(void)
+ 	rgb = (rgb - blacklevel) / (1.0 - blacklevel);
+ 
+ #if defined(APPLY_LSC)
+-        /* Multiple by 4.0 for UQ<2, 6> -> float conversion:
+-         * texture2D(...) = original_float * 2^6 (quantization) * 1/2^8 (texture byte to float)
+-         * => original_float = texture2D(...) / 2^6 * 2^8 = texture2D(...) * 2^2
++        /* Multiply by 8.0 for UQ<3, 5> -> float conversion:
++         * texture2D(...) = original_float * 2^5 (quantization) * 1/2^8 (texture byte to float)
++         * => original_float = texture2D(...) / 2^5 * 2^8 = texture2D(...) * 2^3
+          */
+-        rgb = rgb * (texture2D(lsc_tex, textureOut).rgb * 4.0);
++        rgb = rgb * (texture2D(lsc_tex, textureOut).rgb * 8.0);
+ #endif
+ 
+ 	/* Apply AWB gains, and saturate each channel at sensor range */
+diff --git a/src/libcamera/shaders/bayer_unpacked.frag b/src/libcamera/shaders/bayer_unpacked.frag
+index 22b1fe5..1e0b9de 100644
+--- a/src/libcamera/shaders/bayer_unpacked.frag
++++ b/src/libcamera/shaders/bayer_unpacked.frag
+@@ -149,8 +149,8 @@ void main(void) {
+     rgb = (rgb - blacklevel) / (1.0 - blacklevel);
+ 
+ #if defined(APPLY_LSC)
+-    /* Multiple by 4.0 for UQ<2, 6> -> float conversion */
+-    rgb = rgb * (texture2D(lsc_tex, center.xy).rgb * 4.0);
++    /* Multiply by 8.0 for UQ<3, 5> -> float conversion */
++    rgb = rgb * (texture2D(lsc_tex, center.xy).rgb * 8.0);
+ #endif
+ 
+     /* Apply AWB gains, and saturate each channel at sensor range */

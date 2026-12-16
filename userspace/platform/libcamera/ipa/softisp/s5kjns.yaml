@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: CC0-1.0
+# s5kjns (rear camera) on the Lenovo TB323FU, libcamera 0.8 and later (the IPA
+# module was named "simple" before: ../simple).
+# Black level measured with the lens covered: 64 at 10 bits on every channel,
+# at minimum and maximum analogue gain (the sensor clamps it) = 4096 on
+# libcamera's 16-bit scale.
+# Color matrices: the values the tablet's Android uses for this camera indoors,
+# one per range of color temperature (read from its tuning file, ct = middle of
+# the range). Not checked against a color chart.
+# For a libcamera without the patches of userspace/libcamera, which refuses a
+# file with an algorithm it does not have. With them: ../../ipa-patched.
+%YAML 1.1
+---
+version: 1
+algorithms:
+  - BlackLevel:
+      blackLevel: 4096
+  - Awb:
+      # Where a session starts from before its first result: the gains measured
+      # in indoor light. One light only, so a color temperature set by hand
+      # gives these too.
+      colourGains:
+        - ct: 5000
+          gains: [ 1.62, 1.55 ]
+  - Ccm:
+      ccms:
+        - ct: 3000
+          ccm: [ 1.7660, -0.8585, 0.0926,
+                 -0.2863, 1.1840, 0.1024,
+                 -0.3741, -1.0796, 2.4538 ]
+        - ct: 4050
+          ccm: [ 1.8145, -0.5666, -0.2479,
+                 -0.3990, 1.6483, -0.2493,
+                 -0.2436, -0.8120, 2.0556 ]
+        - ct: 5000
+          ccm: [ 1.8153, -0.7028, -0.1126,
+                 -0.1949, 1.4302, -0.2353,
+                 -0.1477, -0.7084, 1.8561 ]
+        - ct: 6500
+          ccm: [ 1.5683, -0.4861, -0.0823,
+                 -0.1857, 1.3998, -0.2142,
+                 -0.0873, -0.4477, 1.5350 ]
+  - Adjust:
+  - Agc:
+      # Without this the default applies: the brightest 2% at 0.5 or more,
+      # which also means that an overexposed frame is brought down by no more
+      # than half per step.
+      AeConstraintMode:
+        Normal:
+          lower:
+            qLo: 0.98
+            qHi: 1.0
+            yTarget: 0.4
+...

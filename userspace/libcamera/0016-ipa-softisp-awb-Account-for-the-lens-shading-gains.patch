@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Thu, 10 Dec 2026 02:54:55 +0900
+Subject: [PATCH] ipa: softisp: awb: Account for the lens shading gains
+
+The statistics are taken before the lens shading correction. Its tables
+need not have the same mean gain in every channel: the OV13858 and
+OV5693 tables of the Surface Pro 9 raise blue about 6% less than green
+on average, and the white balance then left the image yellow.
+
+Keep the mean gain of every channel of the table in use and scale the
+colour means by it. The exposure regulation uses the green one.
+---
+ src/ipa/softisp/algorithms/agc.cpp |  2 +-
+ src/ipa/softisp/algorithms/awb.cpp |  6 ++++++
+ src/ipa/softisp/algorithms/lsc.cpp | 12 +++++++-----
+ src/ipa/softisp/ipa_context.h      |  4 ++--
+ 4 files changed, 16 insertions(+), 8 deletions(-)
+
+diff --git a/src/ipa/softisp/algorithms/agc.cpp b/src/ipa/softisp/algorithms/agc.cpp
+index e76911e..af3654d 100644
+--- a/src/ipa/softisp/algorithms/agc.cpp
++++ b/src/ipa/softisp/algorithms/agc.cpp
+@@ -110,7 +110,7 @@ void Agc::process(IPAContext &context,
+ 		 * The statistics are taken before lens shading correction,
+ 		 * which raises the image by about its mean gain.
+ 		 */
+-		const double lscGain = context.activeState.lscMeanGain;
++		const double lscGain = context.activeState.lscMeanGains.g();
+ 		if (lscGain > 1.0) {
+ 			const unsigned int last = histogram.size() - 1;
+ 			std::array<uint32_t, SwIspStats::kYHistogramSize> stretched{};
+diff --git a/src/ipa/softisp/algorithms/awb.cpp b/src/ipa/softisp/algorithms/awb.cpp
+index 9b2f11a..2ffbd94 100644
+--- a/src/ipa/softisp/algorithms/awb.cpp
++++ b/src/ipa/softisp/algorithms/awb.cpp
+@@ -147,6 +147,12 @@ SoftIspAwbStats Awb::calculateRgbMeans(IPAContext &context,
+ 				   static_cast<double>(sum.g()) / nPixels,
+ 				   static_cast<double>(sum.b()) / nPixels } };
+ 
++	/*
++	 * The statistics are taken before lens shading correction, whose
++	 * tables need not have the same mean gain in every channel.
++	 */
++	rgbMeans *= context.activeState.lscMeanGains;
++
+ 	return SoftIspAwbStats(rgbMeans);
+ }
+ 
+diff --git a/src/ipa/softisp/algorithms/lsc.cpp b/src/ipa/softisp/algorithms/lsc.cpp
+index 7ad9388..114617c 100644
+--- a/src/ipa/softisp/algorithms/lsc.cpp
++++ b/src/ipa/softisp/algorithms/lsc.cpp
+@@ -54,7 +54,7 @@ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+ 			params->lscLut = DebayerParams::identityLscLut;
+ 			params->lscLutVersion++;
+ 			lastAppliedCt_ = 0;
+-			context.activeState.lscMeanGain = 1.0;
++			context.activeState.lscMeanGains = RGB<double>(1.0);
+ 
+ 			LOG(IPASoftIspLsc, Debug)
+ 				<< "LSC disabled (version " << params->lscLutVersion << ")";
+@@ -73,16 +73,18 @@ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+ 
+ 	DebayerParams::LscLookupTable &lut = params->lscLut;
+ 	constexpr unsigned int gridSize = DebayerParams::kLscGridSize;
+-	double greenSum = 0;
++	RGB<double> sum{ 0.0 };
+ 	for (unsigned int i = 0, j = 0; i < gridSize * gridSize; i++) {
+ 		lut[j++] = red[i];
+ 		lut[j++] = green[i];
+ 		lut[j++] = blue[i];
+ 		lut[j++] = 0; /* padding */
+-		greenSum += green[i];
++		sum += RGB<double>({ static_cast<double>(red[i]),
++				     static_cast<double>(green[i]),
++				     static_cast<double>(blue[i]) });
+ 	}
+-	context.activeState.lscMeanGain =
+-		greenSum / (gridSize * gridSize) / UQ<3, 5>(1.0f).quantized();
++	context.activeState.lscMeanGains =
++		sum / (gridSize * gridSize * UQ<3, 5>(1.0f).quantized());
+ 	params->lscLutVersion++;
+ 
+ 	LOG(IPASoftIspLsc, Debug)
+diff --git a/src/ipa/softisp/ipa_context.h b/src/ipa/softisp/ipa_context.h
+index d179b8f..daafbbf 100644
+--- a/src/ipa/softisp/ipa_context.h
++++ b/src/ipa/softisp/ipa_context.h
+@@ -62,8 +62,8 @@ struct IPAActiveState {
+ 	} knobs;
+ 
+ 	ipa::lsc::ActiveState lsc;
+-	/* Mean green gain of the lens shading table in use, 1.0 without one. */
+-	double lscMeanGain = 1.0;
++	/* Mean gains of the lens shading table in use, 1.0 without one. */
++	RGB<double> lscMeanGains{ 1.0 };
+ 
+ 	struct {
+ 		/* Lens position to write, in lens driver units. */

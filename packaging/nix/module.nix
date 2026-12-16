@@ -29,6 +29,19 @@ let
     name = "alsa-ucm2-tb323fu";
     paths = [ "${pkgs.alsa-ucm-conf}/share/alsa/ucm2" "${platform}/share/alsa/ucm2" ];
   };
+  # built with the host's nixpkgs: PipeWire is linked against it
+  libcamera = pkgs.callPackage ./libcamera.nix { };
+  pipewire = pkgs.callPackage ./pipewire-libcamera.nix { inherit libcamera; };
+  # libcamera tuning: the files for the patched libcamera have algorithms that any
+  # other one refuses. The exposure time stays at a multiple of the flicker period.
+  cameraTuning = "${platform}/share/libcamera/ipa";
+  serviceTuning =
+    if !cfg.camera.libcamera then cameraTuning
+    else if cfg.camera.mainsFrequency == 60 then "${platform}/share/libcamera/ipa-patched"
+    else pkgs.runCommand "tb323fu-libcamera-tuning" { } ''
+      cp -r --no-preserve=mode ${platform}/share/libcamera/ipa-patched $out
+      sed -i 's/flickerPeriod: 8333/flickerPeriod: 10000/' $out/softisp/*.yaml
+    '';
   initialHelperToml = pkgs.writeText "helper.toml" ''
     [android]
     require_auth = ${lib.boolToString cfg.android.requireAuth}
@@ -94,6 +107,26 @@ in {
       default = 100;
       description = "Uncompressed size of the zram swap, in percent of the RAM.";
     };
+    camera.libcamera = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Build PipeWire and WirePlumber against libcamera with the patches of
+        userspace/libcamera: exposure that settles within half a second, rear
+        autofocus, and a rear lens that is powered only while the camera streams.
+        Programs that link libcamera themselves (GStreamer's libcamerasrc) keep
+        nixpkgs' libcamera. false leaves all of them as nixpkgs has them.
+      '';
+    };
+    camera.mainsFrequency = lib.mkOption {
+      type = lib.types.enum [ 50 60 ];
+      default = 60;
+      description = ''
+        Mains frequency of the lighting. With camera.libcamera the exposure time
+        stays at a multiple of the flicker period (8.33 ms at 60 Hz, 10 ms at
+        50 Hz) once it reaches one, which keeps bands out of the picture.
+      '';
+    };
     androidBootSha256 = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -145,9 +178,16 @@ in {
       systemd.user.services.wireplumber.environment.ALSA_CONFIG_UCM2 = "${ucm2}";
       services.pipewire.configPackages = [ platform ];
       services.pipewire.wireplumber.configPackages = [ platform ];
-      # camera tuning
-      environment.variables.LIBCAMERA_IPA_CONFIG_PATH = "${platform}/share/libcamera/ipa";
+      # camera tuning: for programs of the session, and for the user services
+      # that run libcamera for PipeWire clients (they do not read environment.variables)
+      environment.variables.LIBCAMERA_IPA_CONFIG_PATH = "${cameraTuning}";
+      systemd.user.services.pipewire.environment.LIBCAMERA_IPA_CONFIG_PATH = "${serviceTuning}";
+      systemd.user.services.wireplumber.environment.LIBCAMERA_IPA_CONFIG_PATH = "${serviceTuning}";
     }
+    (lib.mkIf cfg.camera.libcamera {
+      services.pipewire.package = lib.mkDefault pipewire;
+      services.pipewire.wireplumber.package = lib.mkDefault (pkgs.wireplumber.override { inherit pipewire; });
+    })
     (lib.mkIf cfg.zram.enable {
       zramSwap = {
         enable = true;

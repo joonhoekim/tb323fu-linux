@@ -1,0 +1,390 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Tue, 15 Dec 2026 17:15:44 +0900
+Subject: [PATCH] libcamera: software_isp: Add focus statistics
+
+Add a contrast figure for a contrast detection autofocus to the software
+ISP statistics: the squared difference between neighbouring pairs of
+green pixels of one Bayer site, horizontally and vertically, summed over
+the central half of the image, together with the sum of the green
+values so that the contrast can be taken relative to the brightness.
+The pairs make it a band-pass around a period of eight pixels, which
+still responds away from the focus and stays above the pixel noise.
+
+The figure is gathered from the mapped input frame on the frames that
+have statistics, and on every frame when the IPA asks for it in the
+parameters, for unpacked 8, 10 and 12 bit and for CSI-2 packed 10
+bit Bayer formats. Other formats report no samples.
+---
+ .../internal/software_isp/debayer_params.h    |   3 +
+ .../internal/software_isp/swisp_stats.h       |  18 ++
+ .../internal/software_isp/swstats_cpu.h       |  11 +-
+ src/libcamera/software_isp/debayer_cpu.cpp    |   6 +
+ src/libcamera/software_isp/debayer_egl.cpp    |   9 +-
+ src/libcamera/software_isp/swstats_cpu.cpp    | 163 +++++++++++++++++-
+ 6 files changed, 206 insertions(+), 4 deletions(-)
+
+diff --git a/include/libcamera/internal/software_isp/debayer_params.h b/include/libcamera/internal/software_isp/debayer_params.h
+index 300c3f2..0954b00 100644
+--- a/include/libcamera/internal/software_isp/debayer_params.h
++++ b/include/libcamera/internal/software_isp/debayer_params.h
+@@ -27,6 +27,9 @@ struct DebayerParams {
+ 	float contrastExp = 1.0;
+ 	RGB<double> gains = RGB<double>({ 1.0, 1.0, 1.0 });
+ 
++	/* Gather the focus statistics of every frame, not only of those with statistics. */
++	bool focusStats = false;
++
+ 	/**
+ 	 * To prevent OpenGL alignment issues, the number of bytes in each row
+ 	 * must be a multiple of 4 (the initial value of GL_UNPACK_ALIGNMENT)
+diff --git a/include/libcamera/internal/software_isp/swisp_stats.h b/include/libcamera/internal/software_isp/swisp_stats.h
+index 65d826f..5a5fe09 100644
+--- a/include/libcamera/internal/software_isp/swisp_stats.h
++++ b/include/libcamera/internal/software_isp/swisp_stats.h
+@@ -56,6 +56,24 @@ struct SwIspStats {
+ 	 * \brief A histogram of luminance values of all the sampled pixels
+ 	 */
+ 	Histogram yHistogram;
++	/**
++	 * \brief Sum of the squared green contrast samples in the focus window
++	 *
++	 * A contrast sample is the difference between two neighbouring pairs
++	 * of green pixels, horizontally and vertically, scaled to 8 bits. Zero
++	 * samples mean that the frame or its format has no focus statistics.
++	 * The focus statistics do not depend on \a valid.
++	 */
++	uint64_t focusContrast;
++	/**
++	 * \brief Sum of the green values, scaled to 8 bits, that go with the
++	 *        contrast samples
++	 */
++	uint64_t focusLuma;
++	/**
++	 * \brief Number of contrast samples in \a focusContrast
++	 */
++	uint64_t focusSamples;
+ };
+ 
+ } /* namespace libcamera */
+diff --git a/include/libcamera/internal/software_isp/swstats_cpu.h b/include/libcamera/internal/software_isp/swstats_cpu.h
+index 5518709..e8e0260 100644
+--- a/include/libcamera/internal/software_isp/swstats_cpu.h
++++ b/include/libcamera/internal/software_isp/swstats_cpu.h
+@@ -56,7 +56,10 @@ public:
+ 	void setWindow(const Rectangle &window);
+ 	void startFrame(uint32_t frame);
+ 	void finishFrame(uint32_t frame, uint32_t bufferId);
+-	void processFrame(uint32_t frame, uint32_t bufferId, MappedFrameBuffer &input);
++	void processFrame(uint32_t frame, uint32_t bufferId, MappedFrameBuffer &input,
++			  bool focusStats = false);
++	void setFocusWindow(const Rectangle &window);
++	void processFocus(uint32_t frame, MappedFrameBuffer &input, bool always = false);
+ 
+ 	void processLine0(uint32_t frame, unsigned int y, const uint8_t *src[], unsigned int statsBufferIndex = 0)
+ 	{
+@@ -114,6 +117,12 @@ private:
+ 	unsigned int ySkipMask_;
+ 
+ 	Rectangle window_;
++	Rectangle focusWindow_;
++	unsigned int focusBytesPerPixel_;
++	/* 10-bit CSI-2 packed input, with the green column of the first line. */
++	bool focusPacked10_;
++	unsigned int focusGreenColumn_;
++	unsigned int focusShift_;
+ 
+ 	Size patternSize_;
+ 
+diff --git a/src/libcamera/software_isp/debayer_cpu.cpp b/src/libcamera/software_isp/debayer_cpu.cpp
+index 91867ba..1eef1f9 100644
+--- a/src/libcamera/software_isp/debayer_cpu.cpp
++++ b/src/libcamera/software_isp/debayer_cpu.cpp
+@@ -697,6 +697,11 @@ int DebayerCpu::configure(const StreamConfiguration &inputCfg,
+ 	 */
+ 	stats_->setWindow(Rectangle(window_.size()));
+ 
++	/* Focus on the central half of the image. */
++	stats_->setFocusWindow(Rectangle(window_.x + window_.width / 4,
++					 window_.y + window_.height / 4,
++					 window_.width / 2, window_.height / 2));
++
+ 	unsigned int yStart = 0;
+ 	unsigned int linesPerThread = (window_.height / threads_.size()) &
+ 				      ~(inputConfig_.patternSize.height - 1);
+@@ -1100,6 +1105,7 @@ void DebayerCpu::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
+ 	 *
+ 	 * \todo Pass real bufferId once stats buffer passing is changed.
+ 	 */
++	stats_->processFocus(frame, in, params.focusStats);
+ 	stats_->finishFrame(frame, 0);
+ 	outputBufferReady.emit(output);
+ 	inputBufferReady.emit(input);
+diff --git a/src/libcamera/software_isp/debayer_egl.cpp b/src/libcamera/software_isp/debayer_egl.cpp
+index 0707de1..57ce83c 100644
+--- a/src/libcamera/software_isp/debayer_egl.cpp
++++ b/src/libcamera/software_isp/debayer_egl.cpp
+@@ -362,6 +362,11 @@ int DebayerEGL::configure(const StreamConfiguration &inputCfg,
+ 	/* The statistics cover what the output shows. */
+ 	stats_->setWindow(window_);
+ 
++	/* Focus on the central half of the image. */
++	stats_->setFocusWindow(Rectangle(window_.x + window_.width / 4,
++					 window_.y + window_.height / 4,
++					 window_.width / 2, window_.height / 2));
++
+ 	inputBufferCount_ = inputCfg.bufferCount;
+ 	outputBufferCount_ = outputCfg.bufferCount;
+ 
+@@ -775,7 +780,7 @@ void DebayerEGL::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
+ 	metadata.planes()[0].bytesused = output->planes()[0].length;
+ 
+ 	/* Calculate stats for the whole frame */
+-	if (frame % SwStatsCpu::kStatPerNumFrames) {
++	if (frame % SwStatsCpu::kStatPerNumFrames && !params.focusStats) {
+ 		stats_->finishFrame(frame, 0);
+ 	} else {
+ 		if (!inMapped) {
+@@ -788,7 +793,7 @@ void DebayerEGL::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
+ 			inDmaSyncer.emplace(input->planes()[0].fd, DmaSyncer::SyncType::Read);
+ 			inMapped.emplace(input, MappedFrameBuffer::MapFlag::Read);
+ 		}
+-		stats_->processFrame(frame, 0, inMapped.value());
++		stats_->processFrame(frame, 0, inMapped.value(), params.focusStats);
+ 	}
+ 	inDmaSyncer.reset();
+ 
+diff --git a/src/libcamera/software_isp/swstats_cpu.cpp b/src/libcamera/software_isp/swstats_cpu.cpp
+index 7463381..bae4088 100644
+--- a/src/libcamera/software_isp/swstats_cpu.cpp
++++ b/src/libcamera/software_isp/swstats_cpu.cpp
+@@ -436,6 +436,17 @@ void SwStatsCpu::finishFrame(uint32_t frame, uint32_t bufferId)
+ 		sharedStats_->sum_ >>= sumShift_;
+ 	}
+ 
++	/*
++	 * Only the first buffer gathers focus statistics. They can come with a
++	 * frame that has no other statistics.
++	 */
++	sharedStats_->focusContrast = stats_[0].focusContrast >> (2 * focusShift_);
++	sharedStats_->focusLuma = stats_[0].focusLuma >> focusShift_;
++	sharedStats_->focusSamples = stats_[0].focusSamples;
++	stats_[0].focusContrast = 0;
++	stats_[0].focusLuma = 0;
++	stats_[0].focusSamples = 0;
++
+ 	sharedStats_->valid = valid;
+ 	statsReady.emit(frame, bufferId);
+ }
+@@ -487,6 +498,11 @@ int SwStatsCpu::configure(const StreamConfiguration &inputCfg, unsigned int stat
+ {
+ 	stride_ = inputCfg.stride;
+ 	stats_.resize(statsBufferCount);
++	focusShift_ = 0;
++	focusBytesPerPixel_ = 0;
++	focusPacked10_ = false;
++	focusGreenColumn_ = 1;
++	focusWindow_ = {};
+ 
+ 	BayerFormat bayerFormat =
+ 		BayerFormat::fromPixelFormat(inputCfg.pixelFormat);
+@@ -498,14 +514,19 @@ int SwStatsCpu::configure(const StreamConfiguration &inputCfg, unsigned int stat
+ 		case 8:
+ 			stats0_ = &SwStatsCpu::statsBGGR8Line0;
+ 			sumShift_ = 0;
++			focusBytesPerPixel_ = 1;
+ 			return 0;
+ 		case 10:
+ 			stats0_ = &SwStatsCpu::statsBGGR10Line0;
+ 			sumShift_ = 2;
++			focusShift_ = 2;
++			focusBytesPerPixel_ = 2;
+ 			return 0;
+ 		case 12:
+ 			stats0_ = &SwStatsCpu::statsBGGR12Line0;
+ 			sumShift_ = 4;
++			focusShift_ = 4;
++			focusBytesPerPixel_ = 2;
+ 			return 0;
+ 		}
+ 	}
+@@ -532,11 +553,16 @@ int SwStatsCpu::configure(const StreamConfiguration &inputCfg, unsigned int stat
+ 		case BayerFormat::GRBG:
+ 			stats0_ = (bitDepth == 10) ? &SwStatsCpu::statsBGGR10PLine0 : &SwStatsCpu::statsBGGR12PLine0;
+ 			swapLines_ = bayerFormat.order == BayerFormat::GRBG;
++			focusPacked10_ = bitDepth == 10;
++			focusShift_ = 2;
+ 			return 0;
+ 		case BayerFormat::GBRG:
+ 		case BayerFormat::RGGB:
+ 			stats0_ = (bitDepth == 10) ? &SwStatsCpu::statsGBRG10PLine0 : &SwStatsCpu::statsGBRG12PLine0;
+ 			swapLines_ = bayerFormat.order == BayerFormat::RGGB;
++			focusPacked10_ = bitDepth == 10;
++			focusGreenColumn_ = 0;
++			focusShift_ = 2;
+ 			return 0;
+ 		default:
+ 			break;
+@@ -590,6 +616,136 @@ void SwStatsCpu::setWindow(const Rectangle &window)
+ 	window_.height &= ~(patternSize_.height - 1);
+ }
+ 
++/**
++ * \brief Specify the area over which to gather the focus statistics
++ * \param[in] window The area, in pixels of the input frame
++ *
++ * The focus statistics are gathered by processFocus() from the whole input
++ * frame, so unlike the window of setWindow() this one is always relative to
++ * the input frame. An empty window, the default after configure(), disables
++ * them.
++ */
++void SwStatsCpu::setFocusWindow(const Rectangle &window)
++{
++	focusWindow_ = window;
++
++	focusWindow_.x &= ~(patternSize_.width - 1);
++	focusWindow_.x += xShift_;
++	focusWindow_.y &= ~(patternSize_.height - 1);
++	focusWindow_.width = (focusWindow_.width > xShift_ ? focusWindow_.width - xShift_ : 0);
++}
++
++/**
++ * \brief Gather the focus statistics of a frame
++ * \param[in] frame The frame number
++ * \param[in] input The frame to process
++ * \param[in] always Do it even if the frame is not one of those with statistics
++ *
++ * Accumulate a contrast figure over the focus window for a contrast
++ * detection autofocus. A sample is the difference between two neighbouring
++ * pairs of green pixels of the same Bayer site, taken horizontally and
++ * vertically: a band-pass that peaks at a period of eight pixels, low enough
++ * to respond away from the focus and to stay above the pixel noise. Unpacked
++ * and 10-bit CSI-2 packed Bayer formats are supported, the others report no
++ * samples.
++ *
++ * This must be called between startFrame() and finishFrame(), or before
++ * processFrame() finishes the frame.
++ */
++void SwStatsCpu::processFocus(uint32_t frame, MappedFrameBuffer &input, bool always)
++{
++	if (frame % kStatPerNumFrames && !always)
++		return;
++
++	if ((!focusBytesPerPixel_ && !focusPacked10_) || focusWindow_.width < 16 || focusWindow_.height < 16)
++		return;
++
++	const uint8_t *data = input.planes()[0].data();
++	SwIspStats &stats = stats_[0];
++	uint64_t contrast = 0;
++	uint64_t luma = 0;
++	uint64_t samples = 0;
++
++	/*
++	 * With the window offset and the line swap of
++	 * setupStandardBayerOrder() the green pixels are at the odd columns
++	 * of the first line of each pair.
++	 */
++	const unsigned int yOffset = swapLines_ ? 1 : 0;
++
++	auto accumulate = [&](const auto *line, const auto *below) {
++		for (unsigned int x = 0; x + 8 <= focusWindow_.width; x += 4) {
++			int a = line[x + 1] + line[x + 3];
++			int h = a - (line[x + 5] + line[x + 7]);
++			int v = a - (below[x + 1] + below[x + 3]);
++
++			contrast += h * h + v * v;
++			luma += a;
++			samples += 2;
++		}
++	};
++
++	/*
++	 * Packed lines have four pixels in five bytes, the last of which holds
++	 * the low bits. The window starts at such a group.
++	 */
++	auto greenPair = [&](const uint8_t *group) {
++		const unsigned int column = focusGreenColumn_;
++		const unsigned int low = group[4] >> (2 * column);
++
++		return ((group[column] + group[column + 2]) << 2) +
++		       (low & 3) + ((low >> 4) & 3);
++	};
++
++	auto accumulatePacked10 = [&](const uint8_t *line, const uint8_t *below) {
++		int a = greenPair(line);
++
++		for (unsigned int x = 0; x + 8 <= focusWindow_.width; x += 4) {
++			line += 5;
++
++			int next = greenPair(line);
++			int h = a - next;
++			int v = a - greenPair(below);
++
++			contrast += h * h + v * v;
++			luma += a;
++			samples += 2;
++
++			a = next;
++			below += 5;
++		}
++	};
++
++	for (unsigned int y = 0; y + 6 <= focusWindow_.height; y += 4) {
++		if (focusPacked10_) {
++			const uint8_t *line = data + (focusWindow_.y + y + yOffset) * stride_ +
++					      focusWindow_.x / 4 * 5;
++
++			accumulatePacked10(line, line + 4 * stride_);
++			continue;
++		}
++
++		const uint8_t *line = data + (focusWindow_.y + y + yOffset) * stride_ +
++				      focusWindow_.x * focusBytesPerPixel_;
++		const uint8_t *below = line + 4 * stride_;
++
++		if (focusBytesPerPixel_ == 1)
++			accumulate(line, below);
++		else
++			accumulate(reinterpret_cast<const uint16_t *>(line),
++				   reinterpret_cast<const uint16_t *>(below));
++	}
++
++	/*
++	 * A sample is the difference of two sums of two pixels: divide the
++	 * squares by four to get the contrast of pixel values. The luma sum
++	 * has one pair per two samples.
++	 */
++	stats.focusContrast = contrast / 4;
++	stats.focusLuma = luma;
++	stats.focusSamples = samples;
++}
++
+ void SwStatsCpu::processBayerFrame2(MappedFrameBuffer &in)
+ {
+ 	const uint8_t *src = in.planes()[0].data();
+@@ -617,12 +773,16 @@ void SwStatsCpu::processBayerFrame2(MappedFrameBuffer &in)
+  * \param[in] frame The frame number
+  * \param[in] bufferId ID of the statistics buffer
+  * \param[in] input The frame to process
++ * \param[in] focusStats Gather the focus statistics of this frame even if it
++ * is not one of those with statistics
+  *
+  * This may only be called after a successful setWindow() call.
+  */
+-void SwStatsCpu::processFrame(uint32_t frame, uint32_t bufferId, MappedFrameBuffer &input)
++void SwStatsCpu::processFrame(uint32_t frame, uint32_t bufferId, MappedFrameBuffer &input,
++			      bool focusStats)
+ {
+ 	if (frame % kStatPerNumFrames) {
++		processFocus(frame, input, focusStats);
+ 		finishFrame(frame, bufferId);
+ 		return;
+ 	}
+@@ -630,6 +790,7 @@ void SwStatsCpu::processFrame(uint32_t frame, uint32_t bufferId, MappedFrameBuff
+ 	bench_.startFrame();
+ 	startFrame(frame);
+ 	(this->*processFrame_)(input);
++	processFocus(frame, input);
+ 	finishFrame(frame, bufferId);
+ 	bench_.finishFrame();
+ }

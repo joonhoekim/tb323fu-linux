@@ -1,0 +1,195 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Thu, 10 Dec 2026 04:33:42 +0900
+Subject: [PATCH] libcamera: software_isp: Add a temporal noise filter
+
+Average each output pixel with the previous output where the two differ
+by no more than the noise of the frame, and keep the new frame where
+they differ by more, so that moving parts do not leave trails. The
+weight of the new frame comes from the Denoise tuning (temporal); 1, the
+default, turns the filter off.
+---
+ .../internal/software_isp/debayer_params.h    |  1 +
+ src/ipa/softisp/algorithms/denoise.cpp        |  7 +++++-
+ src/ipa/softisp/algorithms/denoise.h          |  1 +
+ src/libcamera/shaders/denoise.frag            | 17 +++++++++++++-
+ src/libcamera/software_isp/debayer_egl.cpp    | 22 +++++++++++++++++++
+ src/libcamera/software_isp/debayer_egl.h      |  4 ++++
+ 6 files changed, 50 insertions(+), 2 deletions(-)
+
+diff --git a/include/libcamera/internal/software_isp/debayer_params.h b/include/libcamera/internal/software_isp/debayer_params.h
+index 92618b6..6c2a856 100644
+--- a/include/libcamera/internal/software_isp/debayer_params.h
++++ b/include/libcamera/internal/software_isp/debayer_params.h
+@@ -39,6 +39,7 @@ struct DebayerParams {
+ 	float denoiseShadowSigma = 0.0;
+ 	float denoiseChroma = 1.0;
+ 	float sharpen = 0.0;
++	float denoiseTemporal = 1.0;
+ 
+ 	/**
+ 	 * To prevent OpenGL alignment issues, the number of bytes in each row
+diff --git a/src/ipa/softisp/algorithms/denoise.cpp b/src/ipa/softisp/algorithms/denoise.cpp
+index 3844b96..93acc1c 100644
+--- a/src/ipa/softisp/algorithms/denoise.cpp
++++ b/src/ipa/softisp/algorithms/denoise.cpp
+@@ -5,6 +5,7 @@
+ 
+ #include "denoise.h"
+ 
++#include <algorithm>
+ #include <cmath>
+ 
+ #include <libcamera/base/log.h>
+@@ -23,7 +24,9 @@ LOG_DEFINE_CATEGORY(IPASoftIspDenoise)
+  * analogue gain, in the mid tones (sigma) and added in the shadows
+  * (shadowSigma), as fractions of the full range. Shot noise dominates, so both
+  * grow with the square root of the gain. chroma scales the chroma filter and
+- * sharpen is the unsharp mask amount.
++ * sharpen is the unsharp mask amount. temporal is the weight of a new frame
++ * against the previous output where the two differ by no more than the noise
++ * (1 turns the temporal filter off).
+  */
+ int Denoise::init([[maybe_unused]] IPAContext &context, const ValueNode &tuningData)
+ {
+@@ -31,6 +34,7 @@ int Denoise::init([[maybe_unused]] IPAContext &context, const ValueNode &tuningD
+ 	shadowSigma_ = tuningData["shadowSigma"].get<float>().value_or(0.0f);
+ 	chroma_ = tuningData["chroma"].get<float>().value_or(1.0f);
+ 	sharpen_ = tuningData["sharpen"].get<float>().value_or(0.0f);
++	temporal_ = std::clamp(tuningData["temporal"].get<float>().value_or(1.0f), 0.05f, 1.0f);
+ 
+ 	return 0;
+ }
+@@ -46,6 +50,7 @@ void Denoise::prepare(IPAContext &context,
+ 	params->denoiseShadowSigma = shadowSigma_ * scale;
+ 	params->denoiseChroma = chroma_;
+ 	params->sharpen = sharpen_;
++	params->denoiseTemporal = temporal_;
+ }
+ 
+ void Denoise::process([[maybe_unused]] IPAContext &context,
+diff --git a/src/ipa/softisp/algorithms/denoise.h b/src/ipa/softisp/algorithms/denoise.h
+index ef1bc4c..216c328 100644
+--- a/src/ipa/softisp/algorithms/denoise.h
++++ b/src/ipa/softisp/algorithms/denoise.h
+@@ -30,6 +30,7 @@ private:
+ 	float sigma_ = 0.0f;
+ 	float shadowSigma_ = 0.0f;
+ 	float chroma_ = 1.0f;
++	float temporal_ = 1.0f;
+ 	float sharpen_ = 0.0f;
+ 	double gain_ = 1.0;
+ };
+diff --git a/src/libcamera/shaders/denoise.frag b/src/libcamera/shaders/denoise.frag
+index fd75798..66f6c61 100644
+--- a/src/libcamera/shaders/denoise.frag
++++ b/src/libcamera/shaders/denoise.frag
+@@ -26,6 +26,9 @@ uniform float shadow_sigma;
+ uniform float chroma_scale;
+ /* Unsharp mask amount. */
+ uniform float sharpen;
++/* The previous output and the weight of this frame against it. */
++uniform sampler2D tex_prev;
++uniform float temporal;
+ 
+ #if defined(APPLY_LSC)
+ uniform sampler2D lsc_tex;
+@@ -122,5 +125,17 @@ void main(void)
+ 
+ 	/* Back to RGB from Y = (R + 2G + B) / 4, Cr = R - G, Cb = B - G. */
+ 	float g = y - 0.25 * (cd.x + cd.y);
+-	gl_FragColor = vec4(clamp(vec3(g + cd.x, g, g + cd.y), 0.0, 1.0), 1.0);
++	vec3 o = clamp(vec3(g + cd.x, g, g + cd.y), 0.0, 1.0);
++
++	/* Average with the previous output where they differ only by noise. */
++	if (temporal < 1.0) {
++		vec3 p = texture2D(tex_prev, textureOut).rgb;
++		vec3 dp = o - p;
++		float diff = max(abs(dot(dp, kLuma)),
++				 0.5 * length(vec2(dp.r - dp.g, dp.b - dp.g)));
++		float a = mix(temporal, 1.0, smoothstep(sigma, 3.0 * sigma, diff));
++		o = mix(p, o, a);
++	}
++
++	gl_FragColor = vec4(o, 1.0);
+ }
+diff --git a/src/libcamera/software_isp/debayer_egl.cpp b/src/libcamera/software_isp/debayer_egl.cpp
+index e0ac02b..3965e04 100644
+--- a/src/libcamera/software_isp/debayer_egl.cpp
++++ b/src/libcamera/software_isp/debayer_egl.cpp
+@@ -767,6 +767,8 @@ int DebayerEGL::initDenoiseShaders()
+ 	denoiseUniformSharpen_ = glGetUniformLocation(denoiseProgramId_, "sharpen");
+ 	denoiseUniformLsc_ = glGetUniformLocation(denoiseProgramId_, "lsc_tex");
+ 	denoiseUniformLscMap_ = glGetUniformLocation(denoiseProgramId_, "lsc_map");
++	denoiseUniformPrev_ = glGetUniformLocation(denoiseProgramId_, "tex_prev");
++	denoiseUniformTemporal_ = glGetUniformLocation(denoiseProgramId_, "temporal");
+ 
+ 	eglImageDenoiseIn_.emplace(GL_RGBA, outputSize_.width, outputSize_.height,
+ 				   outputSize_.width * 4, GL_TEXTURE4, 4);
+@@ -774,6 +776,12 @@ int DebayerEGL::initDenoiseShaders()
+ 	if (denoiseMipmap_)
+ 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+ 
++	/* The previous output, for the temporal filter. */
++	eglImageHistory_.emplace(GL_RGBA, outputSize_.width, outputSize_.height,
++				 outputSize_.width * 4, GL_TEXTURE5, 5);
++	egl_.createTexture2D(*eglImageHistory_, nullptr, GL_NEAREST);
++	historyValid_ = false;
++
+ 	return 0;
+ }
+ 
+@@ -821,6 +829,9 @@ void DebayerEGL::denoiseGPU(eGLImage &eglImageOut, const DebayerParams &params)
+ 	glUniform1f(denoiseUniformShadowSigma_, params.denoiseShadowSigma);
+ 	glUniform1f(denoiseUniformChroma_, params.denoiseChroma);
+ 	glUniform1f(denoiseUniformSharpen_, params.sharpen);
++	egl_.activateBindTexture(*eglImageHistory_);
++	glUniform1i(denoiseUniformPrev_, eglImageHistory_->texture_unit_uniform_id_);
++	glUniform1f(denoiseUniformTemporal_, historyValid_ ? params.denoiseTemporal : 1.0f);
+ 
+ 	if (lscEnabled_) {
+ 		/* Output position to input position, as the debayer pass saw it. */
+@@ -834,6 +845,15 @@ void DebayerEGL::denoiseGPU(eGLImage &eglImageOut, const DebayerParams &params)
+ 
+ 	glViewport(0, 0, outputSize_.width, outputSize_.height);
+ 	glDrawArrays(GL_TRIANGLE_FAN, 0, DEBAYER_OPENGL_COORDS);
++
++	if (params.denoiseTemporal < 1.0f) {
++		egl_.activateBindTexture(*eglImageHistory_);
++		glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0,
++				    outputSize_.width, outputSize_.height);
++		historyValid_ = true;
++	} else {
++		historyValid_ = false;
++	}
+ }
+ 
+ int DebayerEGL::debayerGPU(FrameBuffer *input, FrameBuffer *output, const DebayerParams &params, std::optional<MappedFrameBuffer> *inMapped, std::optional<DmaSyncer> *inDmaSyncer)
+@@ -978,6 +998,8 @@ void DebayerEGL::stop()
+ 	lscLutVersion_.reset();
+ 	eglImageDebayered_.reset();
+ 	eglImageDenoiseIn_.reset();
++	eglImageHistory_.reset();
++	historyValid_ = false;
+ 
+ 	if (programId_)
+ 		glDeleteProgram(programId_);
+diff --git a/src/libcamera/software_isp/debayer_egl.h b/src/libcamera/software_isp/debayer_egl.h
+index 8a998d0..79dfa7d 100644
+--- a/src/libcamera/software_isp/debayer_egl.h
++++ b/src/libcamera/software_isp/debayer_egl.h
+@@ -102,10 +102,14 @@ private:
+ 	GLint denoiseUniformShadowSigma_;
+ 	GLint denoiseUniformChroma_;
+ 	GLint denoiseUniformSharpen_;
++	GLint denoiseUniformPrev_;
++	GLint denoiseUniformTemporal_;
+ 	GLint denoiseUniformLsc_;
+ 	GLint denoiseUniformLscMap_;
+ 	/* The output size image the noise reduction reads. */
+ 	std::optional<eGLImage> eglImageDenoiseIn_;
++	std::optional<eGLImage> eglImageHistory_;
++	bool historyValid_ = false;
+ 	bool scaleMipmap_;
+ 	bool denoiseMipmap_ = false;
+ 

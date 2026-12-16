@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Thu, 10 Dec 2026 00:58:52 +0900
+Subject: [PATCH] ipa: softisp: agc: Account for the lens shading gain
+
+The statistics are taken from the raw frame, before the lens shading
+correction raises the image by its gains. The exposure regulation then
+aims too bright: with the OV5693 tables of the Surface Pro 9 the image
+mean was 0.52 for a target of 0.4.
+
+Stretch the luminance histogram by the mean green gain of the shading
+table in use before regulating on it.
+---
+ src/ipa/softisp/algorithms/agc.cpp | 16 ++++++++++++++++
+ src/ipa/softisp/algorithms/lsc.cpp |  5 +++++
+ src/ipa/softisp/ipa_context.h      |  2 ++
+ 3 files changed, 23 insertions(+)
+
+diff --git a/src/ipa/softisp/algorithms/agc.cpp b/src/ipa/softisp/algorithms/agc.cpp
+index cf307e6..e76911e 100644
+--- a/src/ipa/softisp/algorithms/agc.cpp
++++ b/src/ipa/softisp/algorithms/agc.cpp
+@@ -106,6 +106,22 @@ void Agc::process(IPAContext &context,
+ 		for (unsigned int i = 0; i < blackLevelHistIdx; i++)
+ 			histogram[blackLevelHistIdx] += histogram[i];
+ 
++		/*
++		 * The statistics are taken before lens shading correction,
++		 * which raises the image by about its mean gain.
++		 */
++		const double lscGain = context.activeState.lscMeanGain;
++		if (lscGain > 1.0) {
++			const unsigned int last = histogram.size() - 1;
++			std::array<uint32_t, SwIspStats::kYHistogramSize> stretched{};
++			for (unsigned int i = blackLevelHistIdx; i <= last; i++) {
++				unsigned int j = blackLevelHistIdx +
++					std::lround((i - blackLevelHistIdx) * lscGain);
++				stretched[std::min(j, last)] += histogram[i];
++			}
++			histogram = stretched;
++		}
++
+ 		Histogram yHist({ histogram.begin() + blackLevelHistIdx, histogram.end() });
+ 
+ 		agc_.process(context.configuration.agc, context.activeState.agc, frameContext.agc, {{
+diff --git a/src/ipa/softisp/algorithms/lsc.cpp b/src/ipa/softisp/algorithms/lsc.cpp
+index 308939f..7ad9388 100644
+--- a/src/ipa/softisp/algorithms/lsc.cpp
++++ b/src/ipa/softisp/algorithms/lsc.cpp
+@@ -54,6 +54,7 @@ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+ 			params->lscLut = DebayerParams::identityLscLut;
+ 			params->lscLutVersion++;
+ 			lastAppliedCt_ = 0;
++			context.activeState.lscMeanGain = 1.0;
+ 
+ 			LOG(IPASoftIspLsc, Debug)
+ 				<< "LSC disabled (version " << params->lscLutVersion << ")";
+@@ -72,12 +73,16 @@ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+ 
+ 	DebayerParams::LscLookupTable &lut = params->lscLut;
+ 	constexpr unsigned int gridSize = DebayerParams::kLscGridSize;
++	double greenSum = 0;
+ 	for (unsigned int i = 0, j = 0; i < gridSize * gridSize; i++) {
+ 		lut[j++] = red[i];
+ 		lut[j++] = green[i];
+ 		lut[j++] = blue[i];
+ 		lut[j++] = 0; /* padding */
++		greenSum += green[i];
+ 	}
++	context.activeState.lscMeanGain =
++		greenSum / (gridSize * gridSize) / UQ<3, 5>(1.0f).quantized();
+ 	params->lscLutVersion++;
+ 
+ 	LOG(IPASoftIspLsc, Debug)
+diff --git a/src/ipa/softisp/ipa_context.h b/src/ipa/softisp/ipa_context.h
+index 8e93d9e..ef7f56f 100644
+--- a/src/ipa/softisp/ipa_context.h
++++ b/src/ipa/softisp/ipa_context.h
+@@ -60,6 +60,8 @@ struct IPAActiveState {
+ 	} knobs;
+ 
+ 	ipa::lsc::ActiveState lsc;
++	/* Mean green gain of the lens shading table in use, 1.0 without one. */
++	double lscMeanGain = 1.0;
+ 
+ 	struct {
+ 		/* Lens position to write, in lens driver units. */

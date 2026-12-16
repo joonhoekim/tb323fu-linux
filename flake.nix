@@ -25,6 +25,8 @@
       } // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isAarch64 {
         # the project's Mesa release for the Adreno 840 (prebuilt)
         tb323fu-mesa = pkgs.callPackage ./packaging/nix/mesa.nix { };
+        # libcamera with the patches for the two cameras
+        tb323fu-libcamera = pkgs.callPackage ./packaging/nix/libcamera.nix { };
       });
 
       # services.tb323fu (platform files, helper, settings app, extension)

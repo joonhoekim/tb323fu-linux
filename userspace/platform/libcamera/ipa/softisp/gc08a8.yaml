@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: CC0-1.0
+# gc08a8 (front camera) on the Lenovo TB323FU, libcamera 0.8 and later (the IPA
+# module was named "simple" before: ../simple).
+# Black level measured with the lens covered: 64 at 10 bits on every channel,
+# at minimum and maximum analogue gain (the sensor clamps it) = 4096 on
+# libcamera's 16-bit scale.
+# Color matrices: the values the tablet's Android uses for this camera indoors,
+# one per range of color temperature (read from its tuning file, ct = middle of
+# the range). Not checked against a color chart.
+# For a libcamera without the patches of userspace/libcamera, which refuses a
+# file with an algorithm it does not have. With them: ../../ipa-patched.
+%YAML 1.1
+---
+version: 1
+algorithms:
+  - BlackLevel:
+      blackLevel: 4096
+  - Awb:
+      # Where a session starts from before its first result: the gains measured
+      # in indoor light. One light only, so a color temperature set by hand
+      # gives these too.
+      colourGains:
+        - ct: 5000
+          gains: [ 2.10, 1.54 ]
+  - Ccm:
+      ccms:
+        - ct: 2400
+          ccm: [ 2.0953, -1.0843, -0.0110,
+                 -0.3276, 1.4401, -0.1125,
+                 -0.3892, -0.5296, 1.9188 ]
+        - ct: 3000
+          ccm: [ 1.9401, -0.4172, -0.5229,
+                 -0.3145, 1.5430, -0.2285,
+                 -0.2735, -0.8837, 2.1572 ]
+        - ct: 4000
+          ccm: [ 2.0333, -0.9250, -0.1083,
+                 -0.2643, 1.3812, -0.1169,
+                 -0.0923, -0.7719, 1.8642 ]
+        - ct: 4950
+          ccm: [ 1.7789, -0.5594, -0.2196,
+                 -0.3014, 1.6053, -0.3039,
+                 -0.1230, -0.6830, 1.8361 ]
+        - ct: 6500
+          ccm: [ 1.6716, -0.8310, 0.1595,
+                 -0.3936, 1.5351, -0.1416,
+                 -0.1380, -0.8621, 2.0001 ]
+  - Adjust:
+  - Agc:
+      # Without this the default applies: the brightest 2% at 0.5 or more,
+      # which also means that an overexposed frame is brought down by no more
+      # than half per step.
+      AeConstraintMode:
+        Normal:
+          lower:
+            qLo: 0.98
+            qHi: 1.0
+            yTarget: 0.4
+...

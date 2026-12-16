@@ -1,0 +1,141 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Thu, 10 Dec 2026 00:58:52 +0900
+Subject: [PATCH] ipa: softisp: blc: Subtract veiling flare
+
+Stray light in the lens lifts the darkest parts of the image above the
+sensor black level, and the result looks washed out.
+
+With a flareQuantile in the tuning data, take the level of that
+quantile of the luminance histogram above the black level as flare,
+filtered over frames and limited to 5% of the range, and subtract it
+with the black level.
+---
+ src/ipa/softisp/algorithms/blc.cpp | 42 ++++++++++++++++++++++++++++--
+ src/ipa/softisp/algorithms/blc.h   |  9 +++++++
+ src/ipa/softisp/ipa_context.h      |  2 ++
+ 3 files changed, 51 insertions(+), 2 deletions(-)
+
+diff --git a/src/ipa/softisp/algorithms/blc.cpp b/src/ipa/softisp/algorithms/blc.cpp
+index c7714aa..a81abcc 100644
+--- a/src/ipa/softisp/algorithms/blc.cpp
++++ b/src/ipa/softisp/algorithms/blc.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include "blc.h"
+ 
++#include <algorithm>
+ #include <numeric>
+ 
+ #include <libcamera/base/log.h>
+@@ -34,6 +35,13 @@ int BlackLevel::init([[maybe_unused]] IPAContext &context,
+ 		 */
+ 		definedLevel_ = blackLevel.value() >> 8;
+ 	}
++	/*
++	 * With flareQuantile, the level of that quantile of the luminance
++	 * histogram above the black level is taken as veiling flare and
++	 * subtracted with the black level.
++	 */
++	flareQuantile_ = tuningData["flareQuantile"].get<double>().value_or(0.0);
++
+ 	return 0;
+ }
+ 
+@@ -56,6 +64,7 @@ int BlackLevel::configure(IPAContext &context,
+ 
+ 	context.activeState.blc.level =
+ 		context.configuration.black.level.value_or(16);
++	context.activeState.blc.flare = 0.0;
+ 	return 0;
+ }
+ 
+@@ -65,7 +74,33 @@ void BlackLevel::prepare(IPAContext &context,
+ 			 DebayerParams *params)
+ {
+ 	/* Latch the blacklevel gain so GPUISP can apply. */
+-	params->blackLevel = RGB<double>(context.activeState.blc.level / 255.0f);
++	params->blackLevel = RGB<double>((context.activeState.blc.level +
++					  context.activeState.blc.flare) / 255.0);
++}
++
++void BlackLevel::updateFlare(IPAContext &context,
++			     const SwIspStats::Histogram &histogram)
++{
++	const double total = std::accumulate(begin(histogram), end(histogram), 0.0);
++	if (total == 0)
++		return;
++
++	/* The quantile, interpolated inside its bin. */
++	const double binWidth = 256.0 / SwIspStats::kYHistogramSize;
++	const double target = flareQuantile_ * total;
++	double seen = 0, level = 0;
++	for (unsigned int i = 0; i < histogram.size(); i++) {
++		if (seen + histogram[i] >= target) {
++			level = (i + (target - seen) / histogram[i]) * binWidth;
++			break;
++		}
++		seen += histogram[i];
++	}
++
++	const double flare = std::clamp(level - context.activeState.blc.level,
++					0.0, kMaxFlare);
++	double &state = context.activeState.blc.flare;
++	state += (flare - state) * 0.25;
+ }
+ 
+ void BlackLevel::process(IPAContext &context,
+@@ -84,8 +119,11 @@ void BlackLevel::process(IPAContext &context,
+ 	if (!stats->valid)
+ 		return;
+ 
+-	if (context.configuration.black.level.has_value())
++	if (context.configuration.black.level.has_value()) {
++		if (flareQuantile_ > 0.0)
++			updateFlare(context, stats->yHistogram);
+ 		return;
++	}
+ 
+ 	if (frameContext.sensor.exposure == context.activeState.blc.lastExposure &&
+ 	    frameContext.sensor.gain == context.activeState.blc.lastGain) {
+diff --git a/src/ipa/softisp/algorithms/blc.h b/src/ipa/softisp/algorithms/blc.h
+index 1d60292..78f5b9e 100644
+--- a/src/ipa/softisp/algorithms/blc.h
++++ b/src/ipa/softisp/algorithms/blc.h
+@@ -10,6 +10,8 @@
+ #include <optional>
+ #include <stdint.h>
+ 
++#include "libcamera/internal/software_isp/swisp_stats.h"
++
+ #include "algorithm.h"
+ 
+ namespace libcamera {
+@@ -34,7 +36,14 @@ public:
+ 		     ControlList &metadata) override;
+ 
+ private:
++	/* At most 5% of the range is taken as flare. */
++	static constexpr double kMaxFlare = 12.0;
++
++	void updateFlare(IPAContext &context,
++			 const SwIspStats::Histogram &histogram);
++
+ 	std::optional<uint8_t> definedLevel_;
++	double flareQuantile_ = 0.0;
+ };
+ 
+ } /* namespace ipa::softisp::algorithms */
+diff --git a/src/ipa/softisp/ipa_context.h b/src/ipa/softisp/ipa_context.h
+index ef7f56f..d179b8f 100644
+--- a/src/ipa/softisp/ipa_context.h
++++ b/src/ipa/softisp/ipa_context.h
+@@ -46,6 +46,8 @@ struct IPAActiveState {
+ 
+ 	struct {
+ 		uint8_t level;
++		/* Veiling flare above the black level, in the same 8-bit unit. */
++		double flare;
+ 		uint32_t lastExposure;
+ 		double lastGain;
+ 	} blc;

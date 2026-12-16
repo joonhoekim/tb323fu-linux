@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Wed, 16 Dec 2026 09:08:02 +0900
+Subject: [PATCH] ipa: awb: Take the first white balance result of a session at
+ once
+
+The white balance gains start from the colour temperature curve of the
+tuning data, or from 1.0 without one, and each result moves them by a
+fifth. The software ISP has a result every four frames, so a raw image
+without white balance, which is green, took more than a second to turn
+into the right colours.
+
+Take the first result as it is and average the following ones until the
+usual speed is reached. In the software ISP leave out the first frame,
+which may be black.
+---
+ src/ipa/libipa/awb.cpp             | 12 ++++++++++--
+ src/ipa/libipa/awb.h               |  1 +
+ src/ipa/softisp/algorithms/awb.cpp |  7 +++++--
+ 3 files changed, 16 insertions(+), 4 deletions(-)
+
+diff --git a/src/ipa/libipa/awb.cpp b/src/ipa/libipa/awb.cpp
+index 3b95fec..ac6c7cd 100644
+--- a/src/ipa/libipa/awb.cpp
++++ b/src/ipa/libipa/awb.cpp
+@@ -7,6 +7,8 @@
+ 
+ #include "awb.h"
+ 
++#include <algorithm>
++
+ #include <libcamera/base/log.h>
+ 
+ #include <libcamera/control_ids.h>
+@@ -251,6 +253,7 @@ int AwbAlgorithmBase::configure(awb::ActiveState &state)
+ 	else
+ 		state.automatic.gains = RGB<double>{ 1.0 };
+ 
++	results_ = 0;
+ 	state.autoEnabled = true;
+ 	state.manual.colourTemperature = kDefaultColourTemperature;
+ 	state.automatic.colourTemperature = kDefaultColourTemperature;
+@@ -379,8 +382,13 @@ void AwbAlgorithmBase::process(awb::ActiveState &state,
+ 	 */
+ 	awbResult.gains = awbResult.gains.clamp(gainMin_, gainMax_);
+ 
+-	/* Smooth color gains adjustments. */
+-	double speed = 0.2;
++	/*
++	 * Smooth color gains adjustments. The gains of a new session are not
++	 * from this scene: take the first result as it is, and average the next
++	 * ones until the usual speed is reached.
++	 */
++	results_++;
++	double speed = std::max(0.2, 1.0 / results_);
+ 	double ct = awbResult.colourTemperature;
+ 	ct = ct * speed + state.automatic.colourTemperature * (1 - speed);
+ 
+diff --git a/src/ipa/libipa/awb.h b/src/ipa/libipa/awb.h
+index 9952556..6fc9152 100644
+--- a/src/ipa/libipa/awb.h
++++ b/src/ipa/libipa/awb.h
+@@ -105,6 +105,7 @@ private:
+ 
+ 	std::map<controls::AwbModeEnum, AwbAlgorithmBase::ModeConfig> modes_;
+ 	const ModeConfig *currentMode_ = nullptr;
++	unsigned int results_ = 0;
+ 	std::unique_ptr<AwbImplementation> impl_;
+ 	bool bayes_ = false;
+ };
+diff --git a/src/ipa/softisp/algorithms/awb.cpp b/src/ipa/softisp/algorithms/awb.cpp
+index fb9bcb0..9b2f11a 100644
+--- a/src/ipa/softisp/algorithms/awb.cpp
++++ b/src/ipa/softisp/algorithms/awb.cpp
+@@ -153,11 +153,14 @@ SoftIspAwbStats Awb::calculateRgbMeans(IPAContext &context,
+ /**
+  * \copydoc libcamera::ipa::Algorithm::process
+  */
+-void Awb::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
++void Awb::process(IPAContext &context, const uint32_t frame,
+ 		  IPAFrameContext &frameContext, const SwIspStats *stats,
+ 		  ControlList &metadata)
+ {
+-	SoftIspAwbStats awbStats = calculateRgbMeans(context, stats);
++	/* The first frame after the start may be black. */
++	SoftIspAwbStats awbStats{};
++	if (frame > 0)
++		awbStats = calculateRgbMeans(context, stats);
+ 
+ 	awbAlgo_.process(context.activeState.awb, frameContext.awb, awbStats,
+ 			 kDefaultLux, metadata);

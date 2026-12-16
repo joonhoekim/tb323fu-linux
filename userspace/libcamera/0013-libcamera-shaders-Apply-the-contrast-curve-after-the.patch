@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Thu, 10 Dec 2026 00:58:53 +0900
+Subject: [PATCH] libcamera: shaders: Apply the contrast curve after the gamma
+
+The contrast S-curve is centred on the middle of the range, but applied
+to linear values, where that is a bright grey: raising the contrast
+then mostly darkens the mid tones. Apply it to the gamma encoded values.
+---
+ src/libcamera/shaders/bayer_1x_packed.frag | 10 +++++-----
+ src/libcamera/shaders/bayer_unpacked.frag  | 11 ++++++-----
+ 2 files changed, 11 insertions(+), 10 deletions(-)
+
+diff --git a/src/libcamera/shaders/bayer_1x_packed.frag b/src/libcamera/shaders/bayer_1x_packed.frag
+index 56063d6..4664e65 100644
+--- a/src/libcamera/shaders/bayer_1x_packed.frag
++++ b/src/libcamera/shaders/bayer_1x_packed.frag
+@@ -250,19 +250,19 @@ void main(void)
+ 
+ 	/* Colour Correction Matrix */
+ 	rgb = ccm * rgb;
++	rgb = clamp(rgb, 0.0, 1.0);
++
++	/* Apply gamma after colour correction */
++	rgb = pow(rgb, vec3(gamma));
+ 
+ 	/*
+-	 * Contrast
++	 * Contrast: an S-curve around the middle of the encoded range.
+ 	 * contrastExp 0..2 contrast to 0..infinity; avoid actual infinity at tan(pi/2)
+ 	 */
+-	rgb = clamp(rgb, 0.0, 1.0);
+ 	rgb.r = apply_contrast(rgb.r);
+ 	rgb.g = apply_contrast(rgb.g);
+ 	rgb.b = apply_contrast(rgb.b);
+ 
+-	/* Apply gamma after colour correction */
+-	rgb = pow(rgb, vec3(gamma));
+-
+ #if defined (SWAP_BLUE)
+ 	gl_FragColor = vec4(rgb.bgr, 1.0);
+ #else
+diff --git a/src/libcamera/shaders/bayer_unpacked.frag b/src/libcamera/shaders/bayer_unpacked.frag
+index 1e0b9de..c5abf1d 100644
+--- a/src/libcamera/shaders/bayer_unpacked.frag
++++ b/src/libcamera/shaders/bayer_unpacked.frag
+@@ -158,18 +158,19 @@ void main(void) {
+ 
+     /* Colour Correction Matrix */
+     rgb = ccm * rgb;
++    rgb = clamp(rgb, 0.0, 1.0);
++
++    /* Apply gamma after colour correction */
++    rgb = pow(rgb, vec3(gamma));
+ 
+     /*
+-     * Contrast
++     * Contrast: an S-curve around the middle of the encoded range.
++     * contrastExp 0..2 contrast to 0..infinity; avoid actual infinity at tan(pi/2)
+      */
+-    rgb = clamp(rgb, 0.0, 1.0);
+     rgb.r = apply_contrast(rgb.r);
+     rgb.g = apply_contrast(rgb.g);
+     rgb.b = apply_contrast(rgb.b);
+ 
+-    /* Apply gamma after colour correction */
+-    rgb = pow(rgb, vec3(gamma));
+-
+ #if defined (SWAP_BLUE)
+     gl_FragColor = vec4(rgb.bgr, 1.0);
+ #else

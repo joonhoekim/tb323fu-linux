@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Tue, 15 Dec 2026 17:11:08 +0900
+Subject: [PATCH] libipa: agc: Take analogue gain limits and a flicker period
+ from the tuning data
+
+minAnalogueGain and maxAnalogueGain narrow the range read from the
+gain control of the sensor, for sensors that do not follow the whole
+range their driver exposes.
+
+flickerPeriod is the period of the mains flicker in microseconds. An
+exposure time that reaches it is kept at a whole number of periods, and
+the analogue gain makes up for the difference. An exposure within 3% of
+a period below a multiple is left alone: the longest exposure of a 30
+fps mode is typically just short of four periods of 60 Hz light. With
+the S5KJNS it is 33142 us, 2.3% of a period short, and a limit of 2%
+made the exposure alternate between three periods and the maximum.
+---
+ src/ipa/libipa/agc.cpp | 45 ++++++++++++++++++++++++++++++++++++++++++
+ src/ipa/libipa/agc.h   |  3 +++
+ 2 files changed, 48 insertions(+)
+
+diff --git a/src/ipa/libipa/agc.cpp b/src/ipa/libipa/agc.cpp
+index 182dd73..582bba2 100644
+--- a/src/ipa/libipa/agc.cpp
++++ b/src/ipa/libipa/agc.cpp
+@@ -320,6 +320,21 @@ int AgcAlgorithm::init(const ValueNode &tuningData, CameraSensorHelper *sensor,
+ 
+ 	sensor_ = sensor;
+ 
++	/*
++	 * A sensor driver may expose a wider analogue gain range than the
++	 * sensor follows, and the regulation fails where the image stops
++	 * following the gain. The tuning data can narrow the range.
++	 */
++	minGainLimit_ = tuningData["minAnalogueGain"].get<double>();
++	maxGainLimit_ = tuningData["maxAnalogueGain"].get<double>();
++
++	/*
++	 * Period of the mains flicker in microseconds (10000 for 50 Hz, 8333
++	 * for 60 Hz). Exposure times that reach it are kept at a multiple of
++	 * it, and the analogue gain makes up the difference.
++	 */
++	flickerPeriod_ = tuningData["flickerPeriod"].get<double>().value_or(0) * 1us;
++
+ 	/*
+ 	 * The purpose of this `configure()` is merely to provide the
+ 	 * available controls in `config.ctrlMap`.
+@@ -383,6 +398,12 @@ int AgcAlgorithm::configure(agc::Session &session, agc::ActiveState &state,
+ 	float maxGain = extractGain(v4l2Gain.max());
+ 	float defGain = extractGain(v4l2Gain.def());
+ 
++	if (minGainLimit_)
++		minGain = std::max<float>(minGain, *minGainLimit_);
++	if (maxGainLimit_)
++		maxGain = std::max(minGain, std::min<float>(maxGain, *maxGainLimit_));
++	defGain = std::clamp(defGain, minGain, maxGain);
++
+ 	LOG(Agc, Debug)
+ 		<< "exposure: [" << minExposure << ',' << maxExposure << "], "
+ 		<< "gain: [" << minGain << ',' << maxGain << "], "
+@@ -814,6 +835,30 @@ void AgcAlgorithm::process(const agc::Session &session, agc::ActiveState &state,
+ 			/* Update the estimated exposure and gain. */
+ 			state.automatic.exposure = newEv.exposureTime / lineDuration;
+ 			state.automatic.gain = newEv.analogueGain;
++
++			/*
++			 * Keep the exposure time at a multiple of the flicker
++			 * period when it reaches one and the gain can make up
++			 * for the shorter exposure.
++			 */
++			if (flickerPeriod_ > 0s && frameContext.autoExposureEnabled &&
++			    frameContext.autoGainEnabled &&
++			    newEv.exposureTime >= flickerPeriod_) {
++				/*
++				 * An exposure within 3% of a period of a multiple counts as
++				 * that multiple: the longest exposure of a 30 fps
++				 * mode is often just short of four periods.
++				 */
++				unsigned int periods = newEv.exposureTime / flickerPeriod_ + 0.03;
++				utils::Duration quantized = std::min<utils::Duration>(periods * flickerPeriod_,
++										      newEv.exposureTime);
++				double gain = newEv.analogueGain * (newEv.exposureTime / quantized);
++
++				if (gain <= maxAnalogueGain) {
++					state.automatic.exposure = std::lround(quantized / lineDuration);
++					state.automatic.gain = gain;
++				}
++			}
+ 			state.automatic.quantizationGain = newEv.quantizationGain;
+ 			state.automatic.digitalGain = newEv.digitalGain;
+ 			state.automatic.yTarget = newEv.yTarget;
+diff --git a/src/ipa/libipa/agc.h b/src/ipa/libipa/agc.h
+index a5700d2..b6794a7 100644
+--- a/src/ipa/libipa/agc.h
++++ b/src/ipa/libipa/agc.h
+@@ -162,6 +162,9 @@ private:
+ 
+ 	std::variant<AgcMSV, AgcMeanLuminance> impl_;
+ 	CameraSensorHelper *sensor_ = nullptr;
++	std::optional<double> minGainLimit_;
++	std::optional<double> maxGainLimit_;
++	utils::Duration flickerPeriod_ = utils::Duration(0);
+ };
+ 
+ } /* namespace ipa */

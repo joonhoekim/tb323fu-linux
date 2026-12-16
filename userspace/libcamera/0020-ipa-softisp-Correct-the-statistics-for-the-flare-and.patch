@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Thu, 10 Dec 2026 04:23:42 +0900
+Subject: [PATCH] ipa: softisp: Correct the statistics for the flare and the
+ lens shading
+
+The shaders subtract the black level and the flare, but the exposure and
+white balance statistics only the black level: the flare counts as
+signal, a pedestal the same in every channel that pulls the colour
+ratios towards 1 and makes the image look brighter than it is.
+
+The lens shading correction of a scene it makes uniform raises the mean
+of the statistics by the harmonic mean of the gains, not by their
+arithmetic mean, which overestimates it (rear camera green: 2.19 against
+1.88).
+---
+ src/ipa/softisp/algorithms/agc.cpp |  4 +++-
+ src/ipa/softisp/algorithms/awb.cpp |  7 +++++--
+ src/ipa/softisp/algorithms/lsc.cpp | 15 +++++++++++----
+ 3 files changed, 19 insertions(+), 7 deletions(-)
+
+diff --git a/src/ipa/softisp/algorithms/agc.cpp b/src/ipa/softisp/algorithms/agc.cpp
+index 294ec24..f78e034 100644
+--- a/src/ipa/softisp/algorithms/agc.cpp
++++ b/src/ipa/softisp/algorithms/agc.cpp
+@@ -111,8 +111,10 @@ void Agc::process(IPAContext &context,
+ 		/* \todo The histogram should come already adjusted. */
+ 		auto histogram = stats->yHistogram;
+ 
++		/* The shaders also subtract the flare. */
+ 		const unsigned int blackLevelHistIdx =
+-			context.activeState.blc.level * histogram.size() / 256;
++			(context.activeState.blc.level + context.activeState.blc.flare) *
++			histogram.size() / 256;
+ 		for (unsigned int i = 0; i < blackLevelHistIdx; i++)
+ 			histogram[blackLevelHistIdx] += histogram[i];
+ 
+diff --git a/src/ipa/softisp/algorithms/awb.cpp b/src/ipa/softisp/algorithms/awb.cpp
+index 2ffbd94..040bdd3 100644
+--- a/src/ipa/softisp/algorithms/awb.cpp
++++ b/src/ipa/softisp/algorithms/awb.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include "awb.h"
+ 
++#include <cmath>
+ #include <stdint.h>
+ 
+ #include <libcamera/base/log.h>
+@@ -117,7 +118,9 @@ SoftIspAwbStats Awb::calculateRgbMeans(IPAContext &context,
+ 	if (!stats->valid)
+ 		return {};
+ 
+-	const uint8_t blackLevel = context.activeState.blc.level;
++	/* The shaders also subtract the flare. */
++	const double blackLevel = context.activeState.blc.level +
++				  context.activeState.blc.flare;
+ 
+ 	const uint64_t nPixels = stats->numPixels_;
+ 
+@@ -134,7 +137,7 @@ SoftIspAwbStats Awb::calculateRgbMeans(IPAContext &context,
+ 	 * would be off if they were computed from the whole brightness range
+ 	 * rather than from the sensor range.
+ 	 */
+-	const uint64_t offset = blackLevel * nPixels;
++	const uint64_t offset = std::lround(blackLevel * nPixels);
+ 	const uint64_t minValid = 1;
+ 
+ 	/*
+diff --git a/src/ipa/softisp/algorithms/lsc.cpp b/src/ipa/softisp/algorithms/lsc.cpp
+index 114617c..ebc32c4 100644
+--- a/src/ipa/softisp/algorithms/lsc.cpp
++++ b/src/ipa/softisp/algorithms/lsc.cpp
+@@ -5,6 +5,8 @@
+ 
+ #include "lsc.h"
+ 
++#include <algorithm>
++
+ #include <libcamera/base/log.h>
+ 
+ namespace libcamera {
+@@ -79,12 +81,17 @@ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+ 		lut[j++] = green[i];
+ 		lut[j++] = blue[i];
+ 		lut[j++] = 0; /* padding */
+-		sum += RGB<double>({ static_cast<double>(red[i]),
+-				     static_cast<double>(green[i]),
+-				     static_cast<double>(blue[i]) });
++		sum += RGB<double>({ 1.0 / std::max(static_cast<double>(red[i]), 1.0),
++				     1.0 / std::max(static_cast<double>(green[i]), 1.0),
++				     1.0 / std::max(static_cast<double>(blue[i]), 1.0) });
+ 	}
++	/*
++	 * A scene the correction makes uniform reaches the statistics
++	 * divided by the gain, so the correction raises their mean by the
++	 * harmonic mean of the gains.
++	 */
+ 	context.activeState.lscMeanGains =
+-		sum / (gridSize * gridSize * UQ<3, 5>(1.0f).quantized());
++		RGB<double>(gridSize * gridSize / UQ<3, 5>(1.0f).quantized()) / sum;
+ 	params->lscLutVersion++;
+ 
+ 	LOG(IPASoftIspLsc, Debug)

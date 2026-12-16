@@ -1,0 +1,772 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Wed, 16 Dec 2026 09:14:36 +0900
+Subject: [PATCH] ipa: softisp: Add a contrast detection autofocus
+
+Add an Af algorithm to the software ISP IPA module. It uses the focus
+statistics and moves the lens from where it is towards higher contrast,
+in small steps near a peak and in larger ones where the contrast does not
+change. It turns round once, when the contrast falls from the start or
+the range ends without a peak. The result is the maximum of a parabola
+through the logarithm of the contrast around the peak. A scan whose
+contrast varies by less than a quarter found nothing to focus on and
+leaves the lens where it started.
+
+The lens moves with every frame of a scan, and the contrast of a frame
+goes to the position written two frames before. A delay that is longer
+than that, on a system under load, shows as a contrast at the final
+position that is lower than the peak. The scan then runs again from there
+and waits at each step.
+
+In continuous mode the scan runs once the exposure has settled (a frame
+was taken with about the values the regulation asks for) after the
+start, and again when the contrast of the focused scene has differed from
+its reference for four statistics frames in a row. A session starts from
+the position the previous one focused at.
+
+Controls: AfMode (manual, auto, continuous), AfTrigger and LensPosition;
+metadata: AfMode, AfState, LensPosition and FocusFoM. The mapping from
+dioptres to lens driver positions is linear between two positions given
+in the tuning data. The algorithm is inert when the camera has no lens.
+---
+ src/ipa/softisp/algorithms/af.cpp      | 592 +++++++++++++++++++++++++
+ src/ipa/softisp/algorithms/af.h        | 118 +++++
+ src/ipa/softisp/algorithms/meson.build |   1 +
+ 3 files changed, 711 insertions(+)
+ create mode 100644 src/ipa/softisp/algorithms/af.cpp
+ create mode 100644 src/ipa/softisp/algorithms/af.h
+
+diff --git a/src/ipa/softisp/algorithms/af.cpp b/src/ipa/softisp/algorithms/af.cpp
+new file mode 100644
+index 0000000..7db0ed5
+--- /dev/null
++++ b/src/ipa/softisp/algorithms/af.cpp
+@@ -0,0 +1,592 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * Contrast detection autofocus
++ */
++
++#include "af.h"
++
++#include <algorithm>
++#include <cmath>
++#include <string>
++#include <vector>
++
++#include <linux/v4l2-controls.h>
++
++#include <libcamera/base/log.h>
++
++#include <libcamera/control_ids.h>
++
++/**
++ * \file af.h
++ * \brief Contrast detection autofocus for the software ISP
++ *
++ * The software ISP statistics carry a contrast figure of the centre of the
++ * image. This algorithm moves the lens from where it is towards higher
++ * contrast: in small steps near a peak, in larger ones where the contrast does
++ * not change. It turns round when the contrast falls from the start, or when
++ * the range ends without a peak. After the peak it computes the position of
++ * the maximum from the points around it, goes there and compares the contrast
++ * to that of the peak. When it is lower, the scan runs once more from there,
++ * in small steps. In continuous mode it scans at the start and again when the
++ * contrast of the focused scene has changed for a while, at most once in two
++ * seconds. A session starts at the position the previous one focused at.
++ *
++ * A lens position shows in the image a few frames after it is written. There
++ * are two ways to deal with that:
++ *
++ * - Step by step, the default: the lens stays at each position until a frame
++ *   shows it.
++ * - With lensDelay in the tuning data the lens moves with every frame, and the
++ *   contrast of a frame goes to the position written that number of frames
++ *   before. The number has to be measured. On a system under load the delay
++ *   can be longer, which puts the peak at the wrong position. The comparison at
++ *   the end finds that, and the second scan goes step by step.
++ *
++ * The algorithm is only active when the camera has a focus lens. It waits for
++ * the exposure and has to come after Agc in the tuning file. Tuning data:
++ *
++ * - lensRange: lens driver positions for the far and the near end of the
++ *   focus range. The far end stands for 0 dioptres. Default: the limits of
++ *   the lens driver's control.
++ * - maxDioptres: the dioptres the near end stands for. Default 10.
++ * - defaultPosition: position in dioptres the first scan starts from, and
++ *   default of LensPosition. Default 1.
++ * - coarseStep, fineStep: scan steps in lens driver units, away from a peak
++ *   and near one. The fine step should be about half the width of the peak.
++ *   Defaults: a sixteenth and a thirty-second of the range.
++ * - lensDelay: number of frames from the write of a lens position to the frame
++ *   that shows it, for a lens that moves with every frame. Default 0: move
++ *   step by step.
++ * - lensLead: share of the next move the lens has already done in that frame,
++ *   0 to 1. Only used with lensDelay. Default 0.
++ * - mode: "continuous" (default), "auto" or "manual": the mode a camera
++ *   starts in when the application does not set AfMode.
++ */
++
++namespace libcamera {
++
++namespace ipa::softisp::algorithms {
++
++LOG_DEFINE_CATEGORY(IPASoftIspAf)
++
++namespace {
++
++/* A scan with less contrast variation than this found nothing to focus on. */
++constexpr double kMinPeakRatio = 1.25;
++
++/* The scan is past the peak when the contrast is below this share of it. */
++constexpr double kPastPeakRatio = 0.75;
++
++/* Less variation than this is no slope to follow: use the coarse step. */
++constexpr double kSlopeRatio = 1.12;
++
++/* Number of frames after which a lens that moves step by step has settled. */
++constexpr unsigned int kStepDelay = 4;
++
++/* The contrast at the final position must reach this share of the peak. */
++constexpr double kCheckRatio = 0.9;
++
++/* Continuous mode scans again after the contrast has differed by this share... */
++constexpr double kChangeRatio = 0.35;
++/* ...for this many statistics frames in a row. */
++constexpr unsigned int kChangeCount = 4;
++
++/* ...and not before this many statistics frames (two seconds) after a scan. */
++constexpr unsigned int kRescanHoldoff = 15;
++
++/* Number of statistics frames averaged for the reference contrast. */
++constexpr unsigned int kReferenceCount = 2;
++
++/* The exposure counts as settled when it is this close to the wanted one. */
++constexpr double kExposureStable = 0.1;
++
++} /* namespace */
++
++int Af::init(IPAContext &context, const ValueNode &tuningData)
++{
++	const auto &lens = context.lensControls.find(V4L2_CID_FOCUS_ABSOLUTE);
++	if (lens == context.lensControls.end()) {
++		LOG(IPASoftIspAf, Info) << "No focus lens, autofocus disabled";
++		return 0;
++	}
++
++	const int32_t lensMin = lens->second.min().get<int32_t>();
++	const int32_t lensMax = lens->second.max().get<int32_t>();
++
++	auto range = tuningData["lensRange"].get<std::vector<int32_t>>();
++	if (range && range->size() == 2) {
++		far_ = std::clamp((*range)[0], lensMin, lensMax);
++		near_ = std::clamp((*range)[1], lensMin, lensMax);
++	} else {
++		far_ = lensMin;
++		near_ = lensMax;
++	}
++
++	if (far_ == near_) {
++		LOG(IPASoftIspAf, Error) << "Empty lens range";
++		return -EINVAL;
++	}
++
++	const int32_t span = std::abs(near_ - far_);
++	maxDioptres_ = tuningData["maxDioptres"].get<float>().value_or(10.0f);
++	defaultDioptres_ = std::clamp(tuningData["defaultPosition"].get<float>().value_or(1.0f),
++				      0.0f, maxDioptres_);
++	coarseStep_ = std::clamp(tuningData["coarseStep"].get<int32_t>().value_or(span / 16), 1, span);
++	fineStep_ = std::clamp(tuningData["fineStep"].get<int32_t>().value_or(span / 32), 1, coarseStep_);
++
++	lensDelay_ = tuningData["lensDelay"].get<uint32_t>().value_or(0);
++	lensLead_ = std::clamp(tuningData["lensLead"].get<double>().value_or(0.0), 0.0, 1.0);
++
++	const std::string mode = tuningData["mode"].get<std::string>().value_or("continuous");
++	if (mode == "manual")
++		defaultMode_ = controls::AfModeManual;
++	else if (mode == "auto")
++		defaultMode_ = controls::AfModeAuto;
++	else
++		defaultMode_ = controls::AfModeContinuous;
++
++	available_ = true;
++
++	context.ctrlMap[&controls::AfMode] =
++		ControlInfo(controls::AfModeValues, static_cast<int32_t>(defaultMode_));
++	context.ctrlMap[&controls::AfTrigger] = ControlInfo(controls::AfTriggerValues);
++	context.ctrlMap[&controls::LensPosition] =
++		ControlInfo(0.0f, maxDioptres_, defaultDioptres_);
++
++	LOG(IPASoftIspAf, Info)
++		<< "Lens range " << far_ << " (far) to " << near_ << " (near, "
++		<< maxDioptres_ << " dioptres), steps " << coarseStep_ << " and "
++		<< fineStep_
++		<< (lensDelay_ ? ", lens delay " + std::to_string(lensDelay_) + " frames"
++			       : std::string(", step by step"));
++
++	return 0;
++}
++
++int Af::configure([[maybe_unused]] IPAContext &context,
++		  [[maybe_unused]] const IPAConfigInfo &configInfo)
++{
++	if (!available_)
++		return 0;
++
++	mode_ = defaultMode_;
++	position_ = focused_.value_or(fromDioptres(defaultDioptres_));
++	reset();
++
++	return 0;
++}
++
++/* Start from the beginning, at the position and in the mode that are set. */
++void Af::reset()
++{
++	state_ = controls::AfStateIdle;
++	scan_ = Scan::None;
++	positionWritten_ = false;
++	triggered_ = false;
++	scanned_ = false;
++	points_.clear();
++	moves_.clear();
++	turned_ = false;
++	careful_ = false;
++	peak_ = 0.0;
++	reference_ = 0.0;
++	referenceCount_ = 0;
++	changeCount_ = 0;
++	statsCount_ = 0;
++	contrast_ = 0.0;
++}
++
++/* Number of frames until a move that the lens stops after shows in the image. */
++unsigned int Af::moveDelay() const
++{
++	return stepwise() ? std::max(kStepDelay, lensDelay_ + 2) : lensDelay_ + 1;
++}
++
++int32_t Af::fromDioptres(float dioptres) const
++{
++	float share = std::clamp(dioptres / maxDioptres_, 0.0f, 1.0f);
++
++	return far_ + std::lround((near_ - far_) * share);
++}
++
++float Af::toDioptres(int32_t position) const
++{
++	return maxDioptres_ * (position - far_) / (near_ - far_);
++}
++
++void Af::moveTo(IPAContext &context, int32_t position)
++{
++	position_ = std::clamp(position, std::min(far_, near_), std::max(far_, near_));
++	context.activeState.af.lensPosition = position_;
++	positionWritten_ = true;
++}
++
++void Af::startScan(IPAContext &context, uint32_t frame)
++{
++	const int32_t lo = std::min(far_, near_);
++	const int32_t hi = std::max(far_, near_);
++
++	LOG(IPASoftIspAf, Debug)
++		<< "Frame " << frame << ": scan from " << position_
++		<< (careful_ ? ", again" : "");
++
++	state_ = controls::AfStateScanning;
++	scan_ = Scan::Climb;
++	triggered_ = false;
++	turned_ = false;
++	startPosition_ = position_;
++	/* Nothing tells the direction yet. Try the longer side first. */
++	direction_ = position_ - lo < hi - position_ ? 1 : -1;
++
++	/* The lens has been here for a while: this frame counts already. */
++	points_.clear();
++	moves_.clear();
++	moves_.push_back({ frame - std::min(frame, moveDelay()), position_ });
++	settleFrame_ = frame;
++	climb(context, frame);
++}
++
++void Af::scanTo(IPAContext &context, uint32_t frame, int32_t position)
++{
++	moveTo(context, position);
++	moves_.push_back({ frame, position_ });
++}
++
++/* Record the contrast of this frame. Returns true when it added a point. */
++bool Af::addPoint(uint32_t frame)
++{
++	const unsigned int delay = stepwise() ? moveDelay() : lensDelay_;
++
++	if (frame < settleFrame_)
++		return false;
++
++	/* Drop the moves that a later one has replaced in this frame. */
++	while (moves_.size() > 1 && moves_[1].frame + delay <= frame)
++		moves_.pop_front();
++
++	Move &move = moves_.front();
++	if (move.seen || move.frame + delay > frame)
++		return false;
++
++	int32_t position = move.position;
++	if (!stepwise() && moves_.size() > 1 && moves_[1].frame + delay == frame + 1)
++		position += std::lround(lensLead_ * (moves_[1].position - position));
++
++	move.seen = true;
++	return points_.try_emplace(position, contrast_).second;
++}
++
++std::map<int32_t, double>::const_iterator Af::bestPoint() const
++{
++	return std::max_element(points_.begin(), points_.end(),
++				[](const auto &a, const auto &b) {
++					return a.second < b.second;
++				});
++}
++
++double Af::lowestContrast() const
++{
++	return std::min_element(points_.begin(), points_.end(),
++				[](const auto &a, const auto &b) {
++					return a.second < b.second;
++				})
++		->second;
++}
++
++/* One frame of the scan: take its contrast and move the lens on. */
++void Af::climb(IPAContext &context, uint32_t frame)
++{
++	const int32_t lo = std::min(far_, near_);
++	const int32_t hi = std::max(far_, near_);
++	const bool added = addPoint(frame);
++
++	if (added) {
++		const int32_t seen = direction_ > 0 ? points_.rbegin()->first
++						    : points_.begin()->first;
++		const auto best = bestPoint();
++		const bool peak = best->second >= kMinPeakRatio * lowestContrast();
++		const bool atEnd = best->first == lo || best->first == hi;
++		const bool bracketed = best != points_.begin() &&
++				       std::next(best) != points_.end();
++		const bool past = peak && (seen - best->first) * direction_ > 0 &&
++				  contrast_ < kPastPeakRatio * best->second;
++		const bool rangeEnd = seen == (direction_ > 0 ? hi : lo);
++
++		if (past || rangeEnd) {
++			/* The other side is open unless the scan came from there. */
++			const int32_t first = direction_ > 0 ? points_.begin()->first
++							     : points_.rbegin()->first;
++
++			if (turned_ || (peak && (bracketed || atEnd)) ||
++			    first == (direction_ > 0 ? lo : hi)) {
++				finishClimb(context, frame);
++				return;
++			}
++
++			turned_ = true;
++			direction_ = -direction_;
++			settleFrame_ = frame + moveDelay();
++			moves_.clear();
++			scanTo(context, frame,
++			       first + direction_ * scanStep());
++			return;
++		}
++	}
++
++	/* After a turn, stay at the new position until a frame shows it. */
++	if (stepwise() ? !added : frame + 1 < settleFrame_)
++		return;
++
++	if (position_ != (direction_ > 0 ? hi : lo))
++		scanTo(context, frame, position_ + direction_ * scanStep());
++}
++
++int32_t Af::scanStep() const
++{
++	if (points_.size() < 2 || careful_)
++		return fineStep_;
++
++	return bestPoint()->second < kSlopeRatio * lowestContrast() ? coarseStep_
++								    : fineStep_;
++}
++
++void Af::finishClimb(IPAContext &context, uint32_t frame)
++{
++	const auto best = bestPoint();
++	const double lowest = lowestContrast();
++
++	if (best->second < lowest * kMinPeakRatio) {
++		LOG(IPASoftIspAf, Debug)
++			<< "Frame " << frame << ": nothing to focus on, contrast "
++			<< lowest << " to " << best->second;
++		endScan(context, startPosition_, controls::AfStateFailed);
++		return;
++	}
++
++	double position = best->first;
++
++	/*
++	 * Fit a parabola through the peak and its neighbours, on a logarithmic
++	 * scale above the contrast that an unfocused image has.
++	 */
++	if (best != points_.begin() && std::next(best) != points_.end()) {
++		const double base = 0.9 * lowest;
++		const auto a = std::prev(best);
++		const auto c = std::next(best);
++		const double ya = std::log(a->second - base);
++		const double yb = std::log(best->second - base);
++		const double yc = std::log(c->second - base);
++		const double slope1 = (yb - ya) / (best->first - a->first);
++		const double slope2 = (yc - yb) / (c->first - best->first);
++		const double curvature = 2 * (slope2 - slope1) / (c->first - a->first);
++
++		if (curvature < 0)
++			position = std::clamp((a->first + best->first) / 2.0 - slope1 / curvature,
++					      static_cast<double>(a->first),
++					      static_cast<double>(c->first));
++	}
++
++	LOG(IPASoftIspAf, Debug)
++		<< "Frame " << frame << ": peak at " << std::lround(position)
++		<< ", best of " << points_.size() << " points " << best->second
++		<< " at " << best->first;
++
++	/* See the contrast there before calling it focused. */
++	peak_ = best->second;
++	scan_ = Scan::Check;
++	settleFrame_ = frame + moveDelay();
++	moveTo(context, std::lround(position));
++}
++
++void Af::check(IPAContext &context, uint32_t frame)
++{
++	if (frame < settleFrame_)
++		return;
++
++	LOG(IPASoftIspAf, Debug)
++		<< "Frame " << frame << ": at " << position_ << " contrast "
++		<< contrast_ << ", peak " << peak_;
++
++	if (contrast_ < kCheckRatio * peak_ && !careful_) {
++		careful_ = true;
++		startScan(context, frame);
++		return;
++	}
++
++	focused_ = position_;
++	endScan(context, position_, controls::AfStateFocused);
++}
++
++void Af::endScan(IPAContext &context, int32_t position, controls::AfStateEnum state)
++{
++	scan_ = Scan::None;
++	careful_ = false;
++	state_ = state;
++	scanned_ = true;
++	points_.clear();
++	moves_.clear();
++	referenceCount_ = 0;
++	reference_ = 0.0;
++	changeCount_ = 0;
++	statsCount_ = 0;
++	moveTo(context, position);
++}
++
++void Af::queueRequest(typename Module::Context &context,
++		      const uint32_t frame,
++		      [[maybe_unused]] typename Module::FrameContext &frameContext,
++		      const ControlList &controls)
++{
++	if (!available_)
++		return;
++
++	/*
++	 * The camera can be stopped and started without a new configuration.
++	 * The frame numbers of a scan that was running are then meaningless.
++	 */
++	if (frame == 0)
++		reset();
++
++	const auto &mode = controls.get(controls::AfMode);
++	if (mode && *mode != mode_) {
++		mode_ = static_cast<controls::AfModeEnum>(*mode);
++		scan_ = Scan::None;
++		careful_ = false;
++		points_.clear();
++		triggered_ = false;
++		scanned_ = false;
++		if (state_ == controls::AfStateScanning)
++			state_ = controls::AfStateIdle;
++		if (mode_ == controls::AfModeManual)
++			state_ = controls::AfStateIdle;
++
++		LOG(IPASoftIspAf, Debug) << "Mode " << mode_;
++	}
++
++	const auto &trigger = controls.get(controls::AfTrigger);
++	if (trigger && mode_ == controls::AfModeAuto) {
++		if (*trigger == controls::AfTriggerStart) {
++			triggered_ = true;
++		} else {
++			triggered_ = false;
++			if (scan_ != Scan::None) {
++				scan_ = Scan::None;
++				careful_ = false;
++				points_.clear();
++				state_ = controls::AfStateIdle;
++			}
++		}
++	}
++
++	const auto &lensPosition = controls.get(controls::LensPosition);
++	if (lensPosition && mode_ == controls::AfModeManual)
++		moveTo(context, fromDioptres(*lensPosition));
++}
++
++/* Decide from a frame with full statistics whether to start a scan. */
++void Af::watch(IPAContext &context, uint32_t frame, const IPAFrameContext &frameContext)
++{
++	/*
++	 * A change of the exposure changes the contrast figure too, and would
++	 * be taken for focus. It has settled when the frame was taken with
++	 * about the values the regulation now asks for.
++	 */
++	const double exposure = frameContext.sensor.exposure * frameContext.sensor.gain;
++	const double wanted = frameContext.agc.exposure * frameContext.agc.gain;
++	const bool exposureSettled = std::abs(wanted - exposure) < kExposureStable * exposure;
++	statsCount_++;
++
++	if (mode_ == controls::AfModeAuto) {
++		if (triggered_)
++			startScan(context, frame);
++		return;
++	}
++
++	if (mode_ != controls::AfModeContinuous)
++		return;
++
++	if (!scanned_) {
++		/* Let the exposure settle on a new scene first. */
++		if (exposureSettled && statsCount_ >= 2)
++			startScan(context, frame);
++		return;
++	}
++
++	if (referenceCount_ < kReferenceCount) {
++		reference_ += contrast_ / kReferenceCount;
++		referenceCount_++;
++		return;
++	}
++
++	if (std::abs(contrast_ - reference_) > kChangeRatio * reference_)
++		changeCount_++;
++	else
++		changeCount_ = 0;
++
++	if (changeCount_ >= kChangeCount && exposureSettled &&
++	    statsCount_ >= kRescanHoldoff)
++		startScan(context, frame);
++}
++
++void Af::prepare([[maybe_unused]] IPAContext &context,
++		 [[maybe_unused]] const uint32_t frame,
++		 [[maybe_unused]] IPAFrameContext &frameContext,
++		 DebayerParams *params)
++{
++	/* A scan uses every frame. Ask early, the parameters are for later frames. */
++	params->focusStats = available_ &&
++			     (scan_ != Scan::None ||
++			      (mode_ == controls::AfModeContinuous && !scanned_));
++}
++
++void Af::process(IPAContext &context, const uint32_t frame,
++		 IPAFrameContext &frameContext, const SwIspStats *stats,
++		 ControlList &metadata)
++{
++	if (!available_)
++		return;
++
++	/* Put the lens where the session starts from. */
++	if (!positionWritten_)
++		moveTo(context, position_);
++
++	if (stats->focusSamples) {
++		/*
++		 * Contrast relative to the brightness, so that the exposure
++		 * changes little of it. Two contrast samples share one pair
++		 * of green pixels in the luma sum.
++		 */
++		double luma = static_cast<double>(stats->focusLuma) / stats->focusSamples -
++			      context.activeState.blc.level;
++		luma = std::max(luma, 1.0);
++		contrast_ = static_cast<double>(stats->focusContrast) /
++			    stats->focusSamples / (luma * luma);
++
++		switch (scan_) {
++		case Scan::None:
++			if (stats->valid)
++				watch(context, frame, frameContext);
++			break;
++
++		case Scan::Climb:
++			climb(context, frame);
++			break;
++
++		case Scan::Check:
++			check(context, frame);
++			break;
++		}
++	}
++
++	metadata.set(controls::AfMode, mode_);
++	metadata.set(controls::AfState, state_);
++	metadata.set(controls::LensPosition, toDioptres(position_));
++	/* Parts per million: the contrast of a sharp scene is about a percent. */
++	metadata.set(controls::FocusFoM, static_cast<int32_t>(std::min(contrast_ * 1e6, 2e9)));
++}
++
++REGISTER_IPA_ALGORITHM(Af, "Af")
++
++} /* namespace ipa::softisp::algorithms */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/softisp/algorithms/af.h b/src/ipa/softisp/algorithms/af.h
+new file mode 100644
+index 0000000..6610b94
+--- /dev/null
++++ b/src/ipa/softisp/algorithms/af.h
+@@ -0,0 +1,118 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * Contrast detection autofocus
++ */
++
++#pragma once
++
++#include <deque>
++#include <map>
++#include <optional>
++#include <stdint.h>
++
++#include <libcamera/control_ids.h>
++
++#include "algorithm.h"
++
++namespace libcamera {
++
++namespace ipa::softisp::algorithms {
++
++class Af : public Algorithm
++{
++public:
++	Af() = default;
++	~Af() = default;
++
++	int init(IPAContext &context, const ValueNode &tuningData) override;
++	int configure(IPAContext &context,
++		      const IPAConfigInfo &configInfo) override;
++	void queueRequest(typename Module::Context &context,
++			  const uint32_t frame,
++			  typename Module::FrameContext &frameContext,
++			  const ControlList &controls) override;
++	void prepare(IPAContext &context, const uint32_t frame,
++		     IPAFrameContext &frameContext,
++		     DebayerParams *params) override;
++	void process(IPAContext &context, const uint32_t frame,
++		     IPAFrameContext &frameContext,
++		     const SwIspStats *stats,
++		     ControlList &metadata) override;
++
++private:
++	enum class Scan {
++		None,
++		Climb,
++		Check,
++	};
++
++	struct Move {
++		uint32_t frame;
++		int32_t position;
++		bool seen = false;
++	};
++
++	int32_t fromDioptres(float dioptres) const;
++	float toDioptres(int32_t position) const;
++	void moveTo(IPAContext &context, int32_t position);
++	void startScan(IPAContext &context, uint32_t frame);
++	void scanTo(IPAContext &context, uint32_t frame, int32_t position);
++	bool addPoint(uint32_t frame);
++	std::map<int32_t, double>::const_iterator bestPoint() const;
++	double lowestContrast() const;
++	void climb(IPAContext &context, uint32_t frame);
++	int32_t scanStep() const;
++	bool stepwise() const { return careful_ || !lensDelay_; }
++	unsigned int moveDelay() const;
++	void finishClimb(IPAContext &context, uint32_t frame);
++	void check(IPAContext &context, uint32_t frame);
++	void watch(IPAContext &context, uint32_t frame,
++		   const IPAFrameContext &frameContext);
++	void reset();
++	void endScan(IPAContext &context, int32_t position, controls::AfStateEnum state);
++
++	bool available_ = false;
++
++	/* Tuning: lens driver positions and what they mean. */
++	int32_t far_;
++	int32_t near_;
++	float maxDioptres_;
++	float defaultDioptres_;
++	int32_t coarseStep_;
++	int32_t fineStep_;
++	unsigned int lensDelay_;
++	double lensLead_;
++	controls::AfModeEnum defaultMode_;
++
++	/* Where the last scan focused, kept between sessions. */
++	std::optional<int32_t> focused_;
++
++	/* State of the streaming session. */
++	controls::AfModeEnum mode_;
++	controls::AfStateEnum state_;
++	Scan scan_;
++	int32_t position_;
++	bool positionWritten_;
++	bool triggered_;
++	bool scanned_;
++	/* Contrast by lens position. */
++	std::map<int32_t, double> points_;
++	std::deque<Move> moves_;
++	uint32_t settleFrame_;
++	int32_t startPosition_;
++	int32_t direction_;
++	bool turned_;
++	bool careful_;
++	double peak_;
++
++	/* Scene change detection in continuous mode. */
++	double reference_;
++	unsigned int referenceCount_;
++	unsigned int changeCount_;
++	unsigned int statsCount_;
++	double contrast_;
++};
++
++} /* namespace ipa::softisp::algorithms */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/softisp/algorithms/meson.build b/src/ipa/softisp/algorithms/meson.build
+index d98f4b1..7d10771 100644
+--- a/src/ipa/softisp/algorithms/meson.build
++++ b/src/ipa/softisp/algorithms/meson.build
+@@ -2,6 +2,7 @@
+ 
+ softisp_ipa_algorithms = files([
+     'adjust.cpp',
++    'af.cpp',
+     'awb.cpp',
+     'agc.cpp',
+     'blc.cpp',

@@ -69,9 +69,9 @@ or listening while a script drives the feature. After a large kernel rebase the 
 | Speakers (2 × Awinic aw882xx) | ✅ | verified | both amplifiers start on every distribution in [distros.md](distros.md); speaker protection is a PipeWire filter, not Android's DSP protection |
 | Microphones | ✅ | verified | |
 | USB-C analog audio (headset adapter) | — | untested | no audio route yet |
-| Rear camera (Samsung S5KJNS) | ✅ | verified | 1080p and 4072×3072 at 30 fps via libcamera; auto-exposure is imprecise. The sensor driver has only its 4080×3072 (binned, 12.5 MP) mode, not the full 50 MP |
+| Rear camera (Samsung S5KJNS) | ✅ | verified | 1080p and 4072×3072 at 30 fps via libcamera; auto-exposure is slow and imprecise, except on NixOS with the [patched libcamera](../userspace/libcamera/README.md) (settles within 0.5 s). The sensor driver has only its 4080×3072 (binned, 12.5 MP) mode, not the full 50 MP |
 | Front camera (GalaxyCore GC08A8) | ✅ | verified | full resolution (3264×2448) at 30 fps |
-| Rear camera focus (VCM) | 🟡 | verified | manual focus works; no autofocus in libcamera |
+| Rear camera focus (VCM) | 🟡 | verified | manual focus works. Autofocus only on NixOS, with the [patched libcamera](../userspace/libcamera/README.md); libcamera itself has none for this camera |
 | Camera streaming with the screen off | ✅ | verified | |
 | Torch | ✅ | verified | also from the helper's quick settings |
 | Flash strobe | ✅ | verified | `/sys/class/leds/white:flash`; libcamera does not drive the flash yet |
@@ -163,7 +163,7 @@ Sources: Lenovo PSREF "Legion Tab (8.8", 5)" and datasheet, Qualcomm Snapdragon 
 | GPU | GLES 3.2, Vulkan 1.3, OpenCL 3.0 | GL ✅, Vulkan ✅, OpenCL ✅ (the project's Mesa build) |
 | NPU | Hexagon NPU | QNN and llama.cpp run ✅ |
 | Audio | 2 speakers, 2 microphones | ✅ |
-| Cameras | 50 MP rear with AF and flash, 8 MP front | ✅ (rear up to 12.5 MP binned, front at its full 8 MP); 50 MP mode not in the driver; AF manual only |
+| Cameras | 50 MP rear with AF and flash, 8 MP front | ✅ (rear up to 12.5 MP binned, front at its full 8 MP); 50 MP mode not in the driver; autofocus on NixOS only |
 | Sensors | accelerometer + gyro, hall, proximity + light, compass, GPS | accelerometer, light, proximity ✅; compass ✅ (absolute heading off, as on Android); gyro not wired; GPS — (no fix on Android either) |
 | Charging | 68 W PD 3.0 / PPS, bypass charging | about 40 W on PPS ✅, bypass ✅ (charger kept at 9 V) |
 | USB | USB-C 10 Gbps + DP, second port USB 2.0 | ✅ |

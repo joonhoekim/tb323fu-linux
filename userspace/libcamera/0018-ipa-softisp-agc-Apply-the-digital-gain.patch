@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Thu, 10 Dec 2026 03:05:46 +0900
+Subject: [PATCH] ipa: softisp: agc: Apply the digital gain
+
+When the regulation needs more gain than the sensor's analogue gain, it
+returns the rest as digital gain, which the software ISP ignored: the
+image stayed darker than the target.
+
+Apply it with the colour gains, and let the noise reduction follow the
+total gain.
+---
+ src/ipa/softisp/algorithms/agc.cpp     | 12 +++++++++++-
+ src/ipa/softisp/algorithms/denoise.cpp |  4 ++--
+ src/ipa/softisp/ipa_context.h          |  2 ++
+ 3 files changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/src/ipa/softisp/algorithms/agc.cpp b/src/ipa/softisp/algorithms/agc.cpp
+index 96f7d93..294ec24 100644
+--- a/src/ipa/softisp/algorithms/agc.cpp
++++ b/src/ipa/softisp/algorithms/agc.cpp
+@@ -81,9 +81,19 @@ void Agc::queueRequest(IPAContext &context, [[maybe_unused]] const uint32_t fram
+ }
+ 
+ void Agc::prepare(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+-		  IPAFrameContext &frameContext, [[maybe_unused]] DebayerParams *params)
++		  IPAFrameContext &frameContext, DebayerParams *params)
+ {
+ 	agc_.prepare(context.activeState.agc, frameContext.agc);
++
++	/*
++	 * Beyond the analogue gain of the sensor the regulation asks for
++	 * digital gain. Apply it with the colour gains, which Awb has set.
++	 */
++	const double digitalGain = frameContext.agc.autoGainEnabled
++					   ? context.activeState.agc.automatic.digitalGain
++					   : 1.0;
++	context.activeState.digitalGain = digitalGain;
++	params->gains *= digitalGain;
+ }
+ 
+ void Agc::process(IPAContext &context,
+diff --git a/src/ipa/softisp/algorithms/denoise.cpp b/src/ipa/softisp/algorithms/denoise.cpp
+index 57701e3..3844b96 100644
+--- a/src/ipa/softisp/algorithms/denoise.cpp
++++ b/src/ipa/softisp/algorithms/denoise.cpp
+@@ -35,12 +35,12 @@ int Denoise::init([[maybe_unused]] IPAContext &context, const ValueNode &tuningD
+ 	return 0;
+ }
+ 
+-void Denoise::prepare([[maybe_unused]] IPAContext &context,
++void Denoise::prepare(IPAContext &context,
+ 		      [[maybe_unused]] const uint32_t frame,
+ 		      [[maybe_unused]] IPAFrameContext &frameContext,
+ 		      DebayerParams *params)
+ {
+-	const float scale = std::sqrt(std::max(gain_, 1.0));
++	const float scale = std::sqrt(std::max(gain_ * context.activeState.digitalGain, 1.0));
+ 
+ 	params->denoiseSigma = sigma_ * scale;
+ 	params->denoiseShadowSigma = shadowSigma_ * scale;
+diff --git a/src/ipa/softisp/ipa_context.h b/src/ipa/softisp/ipa_context.h
+index 5230da3..516ef4f 100644
+--- a/src/ipa/softisp/ipa_context.h
++++ b/src/ipa/softisp/ipa_context.h
+@@ -43,6 +43,8 @@ struct IPAActiveState {
+ 	ipa::agc::ActiveState agc;
+ 	/* The exposure regulation has produced its first result. */
+ 	bool agcStarted;
++	/* Gain applied by the ISP on top of the sensor's analogue gain. */
++	double digitalGain = 1.0;
+ 	/* Vertical blanking for the exposure, when the regulation sets it. */
+ 	std::optional<int32_t> vblank;
+ 

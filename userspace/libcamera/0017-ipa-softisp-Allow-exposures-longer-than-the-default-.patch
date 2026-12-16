@@ -1,0 +1,179 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Thu, 10 Dec 2026 03:05:46 +0900
+Subject: [PATCH] ipa: softisp: Allow exposures longer than the default frame
+
+The exposure time is limited by the exposure control of the default
+frame length, 33 ms on the Surface Pro 9 sensors, and in a dim room the
+rear camera then sits at its highest analogue gain while the image
+stays dark.
+
+With a maxFrameDuration in the Agc tuning data, let the regulation use
+exposure times up to that frame duration: libipa then extends the
+exposure limit by the vertical blanking range and keeps the default
+frame length as the shortest one, the software ISP IPA sends the
+vertical blanking with the exposure, and the simple pipeline handler
+applies it ahead of the exposure. The frame length now also keeps the
+margin the sensor needs above the exposure.
+
+Without the tuning entry nothing changes.
+---
+ src/ipa/libipa/agc.cpp                   | 39 ++++++++++++++++++++++--
+ src/ipa/libipa/agc.h                     |  5 +++
+ src/ipa/softisp/algorithms/agc.cpp       |  2 ++
+ src/ipa/softisp/ipa_context.h            |  2 ++
+ src/ipa/softisp/softisp.cpp              |  2 ++
+ src/libcamera/pipeline/simple/simple.cpp |  3 ++
+ 6 files changed, 50 insertions(+), 3 deletions(-)
+
+diff --git a/src/ipa/libipa/agc.cpp b/src/ipa/libipa/agc.cpp
+index 582bba2..2d60126 100644
+--- a/src/ipa/libipa/agc.cpp
++++ b/src/ipa/libipa/agc.cpp
+@@ -335,6 +335,14 @@ int AgcAlgorithm::init(const ValueNode &tuningData, CameraSensorHelper *sensor,
+ 	 */
+ 	flickerPeriod_ = tuningData["flickerPeriod"].get<double>().value_or(0) * 1us;
+ 
++	/*
++	 * Longest frame duration in microseconds the regulation may use by
++	 * itself. With it, exposure times are no longer limited to the default
++	 * frame length: the vertical blanking grows with the exposure.
++	 */
++	if (auto limit = tuningData["maxFrameDuration"].get<double>())
++		maxFrameDurationLimit_ = *limit * 1us;
++
+ 	/*
+ 	 * The purpose of this `configure()` is merely to provide the
+ 	 * available controls in `config.ctrlMap`.
+@@ -430,12 +438,28 @@ int AgcAlgorithm::configure(agc::Session &session, agc::ActiveState &state,
+ 		frameDurations[i] = frameSize * 1000000U / config.sensorInfo.pixelRate;
+ 	}
+ 
++	/*
++	 * The exposure limit of the default frame length gives the margin the
++	 * sensor keeps between the exposure and the frame length.
++	 */
++	int32_t margin = static_cast<int32_t>(frameHeights[2]) - maxExposure;
++	if (margin < 1 || margin > 64)
++		margin = 8;
++	session.exposureMargin = margin;
++
++	session.controlsVblank = maxFrameDurationLimit_.has_value();
++	if (session.controlsVblank) {
++		const int64_t limitLines =
++			std::min<int64_t>(maxFrameDurationLimit_->get<std::nano>() /
++					  session.lineDuration.get<std::nano>(),
++					  frameHeights[1]);
++		maxExposure = std::max<int32_t>(maxExposure, limitLines - margin);
++	}
++
+ 	/*
+ 	 * When the AGC computes the new exposure values for a frame, it needs
+ 	 * to know the limits for exposure time and analogue gain. As it depends
+ 	 * on the sensor, update it with the controls.
+-	 *
+-	 * \todo take VBLANK into account for maximum exposure time
+ 	 */
+ 	session.minExposureTime = minExposure * session.lineDuration;
+ 	session.maxExposureTime = maxExposure * session.lineDuration;
+@@ -458,6 +482,13 @@ int AgcAlgorithm::configure(agc::Session &session, agc::ActiveState &state,
+ 	state.exposureValue = 0;
+ 	state.minFrameDuration = session.minFrameDuration;
+ 	state.maxFrameDuration = session.maxFrameDuration;
++	if (session.controlsVblank) {
++		/* Keep the default frame rate for short exposures. */
++		state.minFrameDuration = std::chrono::microseconds(frameDurations[2]);
++		state.maxFrameDuration = std::clamp<utils::Duration>(*maxFrameDurationLimit_,
++								     state.minFrameDuration,
++								     session.maxFrameDuration);
++	}
+ 
+ 	/*
+ 	 * The IPA control maps keep their states, so the removal is necessary.
+@@ -878,7 +909,9 @@ void AgcAlgorithm::process(const agc::Session &session, agc::ActiveState &state,
+ 	 * the minimum frame duration when we have short exposures.
+ 	 */
+ 	processFrameDuration(session, frameContext,
+-			     std::max(frameContext.minFrameDuration, newExposureTime));
++			     std::max(frameContext.minFrameDuration,
++				      utils::Duration(newExposureTime +
++						      session.exposureMargin * lineDuration)));
+ 
+ 	fillMetadata(session, frameContext, metadata);
+ }
+diff --git a/src/ipa/libipa/agc.h b/src/ipa/libipa/agc.h
+index b6794a7..c59d7ce 100644
+--- a/src/ipa/libipa/agc.h
++++ b/src/ipa/libipa/agc.h
+@@ -44,6 +44,10 @@ struct Session {
+ 	utils::Duration minFrameDuration;
+ 	utils::Duration maxFrameDuration;
+ 	utils::Duration lineDuration;
++	/* Lines a frame must be longer than its exposure. */
++	uint32_t exposureMargin;
++	/* The regulation sets the vertical blanking for long exposures. */
++	bool controlsVblank;
+ 
+ 	struct {
+ 		Size outputSize;
+@@ -165,6 +169,7 @@ private:
+ 	std::optional<double> minGainLimit_;
+ 	std::optional<double> maxGainLimit_;
+ 	utils::Duration flickerPeriod_ = utils::Duration(0);
++	std::optional<utils::Duration> maxFrameDurationLimit_;
+ };
+ 
+ } /* namespace ipa */
+diff --git a/src/ipa/softisp/algorithms/agc.cpp b/src/ipa/softisp/algorithms/agc.cpp
+index af3654d..96f7d93 100644
+--- a/src/ipa/softisp/algorithms/agc.cpp
++++ b/src/ipa/softisp/algorithms/agc.cpp
+@@ -142,6 +142,8 @@ void Agc::process(IPAContext &context,
+ 			frameContext.agc.exposure = context.activeState.agc.automatic.exposure;
+ 		if (frameContext.agc.autoGainEnabled)
+ 			frameContext.agc.gain = context.activeState.agc.automatic.gain;
++		if (context.configuration.agc.controlsVblank)
++			context.activeState.vblank = frameContext.agc.vblank;
+ 
+ 		context.activeState.agcStarted = true;
+ 	} else {
+diff --git a/src/ipa/softisp/ipa_context.h b/src/ipa/softisp/ipa_context.h
+index daafbbf..5230da3 100644
+--- a/src/ipa/softisp/ipa_context.h
++++ b/src/ipa/softisp/ipa_context.h
+@@ -43,6 +43,8 @@ struct IPAActiveState {
+ 	ipa::agc::ActiveState agc;
+ 	/* The exposure regulation has produced its first result. */
+ 	bool agcStarted;
++	/* Vertical blanking for the exposure, when the regulation sets it. */
++	std::optional<int32_t> vblank;
+ 
+ 	struct {
+ 		uint8_t level;
+diff --git a/src/ipa/softisp/softisp.cpp b/src/ipa/softisp/softisp.cpp
+index 3c9162a..7ac6d1d 100644
+--- a/src/ipa/softisp/softisp.cpp
++++ b/src/ipa/softisp/softisp.cpp
+@@ -293,6 +293,8 @@ void IPASoftIsp::processStats(const uint32_t frame,
+ 	ControlList ctrls(context_.sensorControls);
+ 	agc::prepareControls(ctrls, context_.camHelper.get(),
+ 			     frameContext.agc.exposure, frameContext.agc.gain);
++	if (context_.activeState.vblank)
++		ctrls.set(V4L2_CID_VBLANK, *context_.activeState.vblank);
+ 	setSensorControls.emit(ctrls);
+ }
+ 
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index f8d7ddd..33bea38 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -575,6 +575,9 @@ SimpleCameraData::SimpleCameraData(SimplePipelineHandler *pipe,
+ 		{ V4L2_CID_ANALOGUE_GAIN, { delays.gainDelay, false } },
+ 		{ V4L2_CID_EXPOSURE, { delays.exposureDelay, false } },
+ 	};
++	/* The blanking must be in place before a longer exposure is written. */
++	if (sensor_->controls().count(V4L2_CID_VBLANK))
++		params[V4L2_CID_VBLANK] = { delays.vblankDelay, true };
+ 	delayedCtrls_ = std::make_unique<DelayedControls>(sensor_->device(), params);
+ 
+ 	LOG(SimplePipeline, Debug)

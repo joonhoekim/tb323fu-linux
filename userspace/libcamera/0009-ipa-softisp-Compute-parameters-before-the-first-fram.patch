@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Wed, 16 Dec 2026 09:24:30 +0900
+Subject: [PATCH] ipa: softisp: Compute parameters before the first frame
+
+The debayering of a frame starts without waiting for the parameters
+computed for it, and uses those of the frame before. The first frame
+after the camera is opened has none and came out without black level,
+white balance and colour correction: a green flash.
+
+Compute a set with the starting values of the algorithms at the end of
+configure().
+---
+ src/ipa/softisp/softisp.cpp                 | 18 ++++++++++++++++--
+ src/libcamera/software_isp/software_isp.cpp |  3 +++
+ 2 files changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/src/ipa/softisp/softisp.cpp b/src/ipa/softisp/softisp.cpp
+index 94bec66..3c9162a 100644
+--- a/src/ipa/softisp/softisp.cpp
++++ b/src/ipa/softisp/softisp.cpp
+@@ -76,6 +76,8 @@ protected:
+ 	std::string logPrefix() const override;
+ 
+ private:
++	void prepareParams(const uint32_t frame);
++
+ 	void updateExposure(double exposureMSV);
+ 
+ 	DebayerParams *params_;
+@@ -209,6 +211,14 @@ int IPASoftIsp::configure(const IPAConfigInfo &configInfo, ControlInfoMap *ipaCo
+ 
+ 	*ipaControls = { ControlInfoMap::Map(context_.ctrlMap), controls::controls };
+ 
++	/*
++	 * The debayering of a frame does not wait for its parameters but uses
++	 * the latest ones. Compute some for the first frame to find.
++	 */
++	queueRequest(0, ControlList(controls::controls));
++	prepareParams(0);
++	context_.frameContexts.clear();
++
+ 	return 0;
+ }
+ 
+@@ -231,6 +241,12 @@ void IPASoftIsp::queueRequest(const uint32_t frame, const ControlList &controls)
+ }
+ 
+ void IPASoftIsp::computeParams(const uint32_t frame)
++{
++	prepareParams(frame);
++	paramsComputed.emit(frame);
++}
++
++void IPASoftIsp::prepareParams(const uint32_t frame)
+ {
+ 	context_.activeState.combinedMatrix = Matrix<float, 3, 3>::identity();
+ 
+@@ -238,8 +254,6 @@ void IPASoftIsp::computeParams(const uint32_t frame)
+ 	for (const auto &algo : algorithms())
+ 		algo->prepare(context_, frame, frameContext, params_);
+ 	params_->combinedMatrix = context_.activeState.combinedMatrix;
+-
+-	paramsComputed.emit(frame);
+ }
+ 
+ void IPASoftIsp::processStats(const uint32_t frame,
+diff --git a/src/libcamera/software_isp/software_isp.cpp b/src/libcamera/software_isp/software_isp.cpp
+index ad751e3..bdd67e3 100644
+--- a/src/libcamera/software_isp/software_isp.cpp
++++ b/src/libcamera/software_isp/software_isp.cpp
+@@ -399,6 +399,9 @@ int SoftwareIsp::start()
+ 	if (ret)
+ 		return ret;
+ 
++	/* The parameters for the first frame, computed by configure(). */
++	debayerParams_ = *sharedParams_;
++
+ 	ispWorkerThread_.start();
+ 
+ 	return debayer_->invokeMethod(&Debayer::start,

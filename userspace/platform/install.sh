@@ -74,7 +74,9 @@ put 644 alsa/ucm2/conf.d/kaanapali/LENOVO-TB323FU.conf "$PREFIX/share/alsa/ucm2/
 put 644 alsa/ucm2/Lenovo/TB323FU/HiFi.conf "$PREFIX/share/alsa/ucm2/Lenovo/TB323FU/HiFi.conf"
 putdir 644 pipewire/pipewire.conf.d "$PREFIX/share/pipewire/pipewire.conf.d"
 putdir 644 wireplumber/wireplumber.conf.d "$PREFIX/share/wireplumber/wireplumber.conf.d"
-putdir 644 libcamera/ipa/simple "$PREFIX/share/libcamera/ipa/simple"
+putdir 644 libcamera/ipa/simple "$PREFIX/share/libcamera/ipa/simple"   # libcamera 0.7
+putdir 644 libcamera/ipa/softisp "$PREFIX/share/libcamera/ipa/softisp"   # 0.8 and later
+putdir 644 libcamera/ipa-patched/softisp "$PREFIX/share/libcamera/ipa-patched/softisp"   # with userspace/libcamera
 
 # configuration: only when absent
 for c in "$here"/etc/tb323fu/*; do

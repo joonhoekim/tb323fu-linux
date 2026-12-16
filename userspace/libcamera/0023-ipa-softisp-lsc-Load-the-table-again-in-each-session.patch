@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Wed, 16 Dec 2026 10:05:13 +0900
+Subject: [PATCH] ipa: softisp: lsc: Load the table again in each session
+
+The lens shading table is computed when the colour temperature has
+changed by 100 K since the last time, also across sessions. A session
+that starts close to the temperature the previous one ended with kept
+the old table, although the sensor crop may be another one, and the mean
+gains of the table stayed at the 1.0 that configure() resets them to:
+exposure and white balance then regulate as if there were no lens
+shading correction.
+
+Compute the table once in every session.
+---
+ src/ipa/softisp/algorithms/lsc.cpp | 9 +++++++--
+ src/ipa/softisp/algorithms/lsc.h   | 2 ++
+ 2 files changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/src/ipa/softisp/algorithms/lsc.cpp b/src/ipa/softisp/algorithms/lsc.cpp
+index ebc32c4..b5afae4 100644
+--- a/src/ipa/softisp/algorithms/lsc.cpp
++++ b/src/ipa/softisp/algorithms/lsc.cpp
+@@ -38,6 +38,9 @@ int Lsc::init(IPAContext &context, const ValueNode &tuningData)
+ int Lsc::configure(IPAContext &context,
+ 		   [[maybe_unused]] const IPAConfigInfo &configInfo)
+ {
++	/* The sensor crop may be another one and the mean gains are reset. */
++	reload_ = true;
++
+ 	return lscAlgo_.configure(context.activeState.lsc,
+ 				  context.sensorInfo.analogCrop,
+ 				  gridPos_, gridPos_);
+@@ -52,10 +55,11 @@ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+ 	constexpr unsigned int minTemperatureChange = 100;
+ 
+ 	if (!frameContext.lsc.enabled) {
+-		if (lastAppliedCt_ != 0) {
++		if (reload_ || lastAppliedCt_ != 0) {
+ 			params->lscLut = DebayerParams::identityLscLut;
+ 			params->lscLutVersion++;
+ 			lastAppliedCt_ = 0;
++			reload_ = false;
+ 			context.activeState.lscMeanGains = RGB<double>(1.0);
+ 
+ 			LOG(IPASoftIspLsc, Debug)
+@@ -64,7 +68,7 @@ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+ 		return;
+ 	}
+ 
+-	if (utils::abs_diff(ct, lastAppliedCt_) < minTemperatureChange)
++	if (!reload_ && utils::abs_diff(ct, lastAppliedCt_) < minTemperatureChange)
+ 		return;
+ 
+ 	const auto &set = lscAlgo_.interpolateComponents(ct);
+@@ -99,6 +103,7 @@ void Lsc::prepare([[maybe_unused]] IPAContext &context,
+ 		<< " and temperature " << ct << " (was " << lastAppliedCt_ << ")";
+ 
+ 	lastAppliedCt_ = ct;
++	reload_ = false;
+ }
+ 
+ void Lsc::queueRequest(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+diff --git a/src/ipa/softisp/algorithms/lsc.h b/src/ipa/softisp/algorithms/lsc.h
+index 6dcfbcb..d576a4f 100644
+--- a/src/ipa/softisp/algorithms/lsc.h
++++ b/src/ipa/softisp/algorithms/lsc.h
+@@ -44,6 +44,8 @@ private:
+ 	std::vector<double> gridPos_;
+ 
+ 	unsigned int lastAppliedCt_ = 0;
++	/* Load the table even if the colour temperature has not changed. */
++	bool reload_ = true;
+ };
+ 
+ } /* namespace ipa::softisp::algorithms */
