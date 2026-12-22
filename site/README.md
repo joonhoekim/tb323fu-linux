@@ -27,7 +27,7 @@ and commit the SVG.
 
 ## Develop
 
-Node.js 20.9 or newer (the workflow uses the current LTS).
+Node.js 20.19.0 or newer (the workflow uses the current LTS).
 
 ```sh
 cd site

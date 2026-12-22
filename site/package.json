@@ -15,7 +15,7 @@
     "serve": "npx --yes serve out"
   },
   "engines": {
-    "node": ">=20.9"
+    "node": ">=20.19.0"
   },
   "devDependencies": {
     "@types/hast": "^3.0.5",
