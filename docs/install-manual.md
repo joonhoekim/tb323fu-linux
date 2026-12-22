@@ -146,11 +146,17 @@ initramfs has **no firmware** (it cannot be redistributed), so every root needs 
 ### 3b. Build it yourself
 
 **[verified]**[^built-3b] Follows [`kernel/README.md`](../kernel/README.md), [`kernel/initramfs/README.md`](../kernel/initramfs/README.md)
-and [`tools/build-boot.sh`](../tools/build-boot.sh). On Debian or Ubuntu:
+and [`tools/build-boot.sh`](../tools/build-boot.sh).
+
+On Debian or Ubuntu, install `dwarves` for `pahole` and `console-setup-linux` for the initramfs font.
+In [#80](https://github.com/joonhoekim/tb323fu-linux/discussions/80), the build completed without
+`pahole` but lost BTF and sched_ext. Clang 18.1.8 with `pahole` reproduced the t71 reference configuration
+apart from the builder's own options. Check `CONFIG_DEBUG_INFO_BTF=y` and `CONFIG_SCHED_CLASS_EXT=y` in
+`out/.config` after `olddefconfig` if you need those features.
 
 ```sh
 sudo apt install clang lld llvm make flex bison bc libssl-dev libelf-dev rsync cpio kmod squashfs-tools \
-    python3 git gcc-aarch64-linux-gnu console-setup-linux
+    python3 git gcc-aarch64-linux-gnu dwarves console-setup-linux
 # a static arm64 busybox and regulatory.db, unpacked from the arm64 packages (works on an x86-64 PC)
 apt-get download busybox-static:arm64 wireless-regdb    # add the arm64 architecture or fetch the .deb from ports
 dpkg-deb -x busybox-static_*_arm64.deb bb && dpkg-deb -x wireless-regdb_*.deb regdb
@@ -362,9 +368,16 @@ removing Linux: [After installing](after-install.md).
 > **Warning: this wipes Android's data (a factory reset).** Apps, accounts and files in Android's internal storage are
 > gone. `boot_a`, `boot_b`, root in `init_boot` and the bootloader are not affected. Back up what you need first.
 
-The internal storage is much faster than a card.[^storage-speed] Android's `userdata` is the last partition of UFS
-LUN 0, f2fs (cannot be shrunk) and encrypted, so you shrink it and let Android format it again. Work from Linux booted
-from the SD card (Android's `sgdisk` cannot edit the table).[^layout-8]
+In [#83](https://github.com/joonhoekim/tb323fu-linux/discussions/83), a user with a 24 GB PRC tablet on
+ZUXOS 2.0.12.088 booted Ubuntu from microSD and Fedora from internal storage with the unmodified `kernel-t71`
+release. That report covers the resulting setup. The commands below copy the running microSD system to internal storage.[^layout-8]
+
+The internal storage is much faster than a card.[^storage-speed] Android's encrypted f2fs file system cannot be
+shrunk. You recreate the `userdata` partition at a smaller size and let Android format it again. Work from Linux
+booted from the SD card (Android's `sgdisk` cannot edit the table). Check that `userdata` is the last partition
+on UFS LUN 0 and that nothing on that disk is mounted. Substitute your disk and partition numbers for the examples.
+Before formatting, verify that each path under `/dev/disk/by-partlabel/` points to the intended partition on UFS.
+Stop if the card and UFS both have a partition named `baldur-root`. The link can point to the running system.
 
 ```sh
 # 1. find LUN 0 and userdata by name, never by number
@@ -407,6 +420,8 @@ Linux starts from `baldur-root` on the internal storage.
 (KernelSU's userspace, allow list and modules) is gone. Then:
 
 1. Enable USB debugging, reinstall the KernelSU manager APK of the same version with `adb install`, allow **Shell**.
+   In [#83](https://github.com/joonhoekim/tb323fu-linux/discussions/83), LTBox 3.3.9 reported that
+   `init_boot` was already patched. Reinstalling the manager and granting Shell access restored root access.
 2. Disable the OTA apps again ([rooting.md, step 3](rooting.md#3-root-on-android-kernelsu)).
 3. `android/install-module.sh install` again (`boot_b` is unchanged, so the hash stays the same).
 

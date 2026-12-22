@@ -15,14 +15,16 @@ Treat a firmware update as **one-way**: verified boot can refuse an image whose 
 | Firmware | Region | Linux | Memory map | Report |
 |---|---|---|---|---|
 | 18.0.10.084 | ROW (12 GB) | boots to the desktop (SteamOS) | matches | [#54](https://github.com/joonhoekim/tb323fu-linux/issues/54) |
-| 18.0.12.104 | ROW | works (the maintainer's tablet) | matches ([map](../firmware/memory-map-zui-18.0.12.104.txt)) | — |
+| 18.0.12.104 | ROW | works on the maintainer's tablet. A user with 12 GB booted Fedora 45 with a [self-built](install-manual.md#3b-build-it-yourself) `kernel-t71` | matches on the maintainer's tablet ([map](../firmware/memory-map-zui-18.0.12.104.txt)) | [#80](https://github.com/joonhoekim/tb323fu-linux/discussions/80) |
 | 18.0.12.187 | ROW | boots (Fedora) from `kernel-t70`; older kernels hang early in boot | matches; identical to 18.0.12.104 | [#9](https://github.com/joonhoekim/tb323fu-linux/issues/9) |
 | ZUXOS 2.0.12.043 | PRC (16 GB) | boots (Ubuntu 26.04) from `kernel-t70`; older kernels hang early in boot | matches; identical to 18.0.12.104 | [#9](https://github.com/joonhoekim/tb323fu-linux/issues/9) |
 | ZUXOS 2.0.10.026 | PRC (24 GB) | boots to the desktop (Arch Linux ARM); DSPs, audio, suspend and the switch to Android work[^zuxos-test] | matches; only `/memory` differs, as expected with 24 GB | [#52](https://github.com/joonhoekim/tb323fu-linux/issues/52) |
 | ZUXOS 2.0.12.088 | PRC (16 GB) | not tried; use `kernel-t70` or later, as 2.0.12.043 needs it | matches; identical to 18.0.12.104, `/memory` included | [#65](https://github.com/joonhoekim/tb323fu-linux/issues/65) |
+| ZUXOS 2.0.12.088 | PRC (24 GB) | user reports Ubuntu booting from microSD and Fedora from internal storage with the unmodified `kernel-t71` release | matches (only `/memory` differs from 18.0.12.104, as expected with 24 GB) | [#83](https://github.com/joonhoekim/tb323fu-linux/discussions/83) |
 
-Every other version is untested. All reports:
-[issues labelled `firmware`](https://github.com/joonhoekim/tb323fu-linux/issues?q=is%3Aissue+label%3Afirmware).
+Every other version is untested. See the
+[issues labelled `firmware`](https://github.com/joonhoekim/tb323fu-linux/issues?q=is%3Aissue+label%3Afirmware)
+and the [user reports in Discussions](https://github.com/joonhoekim/tb323fu-linux/discussions/categories/device-reports).
 
 ## Before you update
 
