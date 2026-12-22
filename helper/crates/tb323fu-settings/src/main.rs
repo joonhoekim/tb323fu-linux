@@ -492,6 +492,8 @@ struct Ui {
     usb_ports_group: adw::PreferencesGroup,
     usb_ports_rows: RefCell<Vec<adw::ActionRow>>,
     // Emergency key
+    ek_group: adw::PreferencesGroup,
+    and_group: adw::PreferencesGroup,
     ek_enabled: adw::SwitchRow,
     ek_hold: adw::SpinRow,
     // Android
@@ -522,11 +524,9 @@ struct Ui {
     ab_fw_rows: RefCell<Vec<adw::ActionRow>>,
     ab_fw_last: RefCell<Option<Vec<(String, String)>>>,
     about_debug: RefCell<String>,
-    // Kernel updates (About; a trial line on Systems)
+    // Updates (also show a kernel trial on Systems)
     kn: KernelUi,
-    // Helper updates (About)
     hu: HelperUi,
-    // Graphics drivers (Performance)
     me: MesaUi,
 }
 
@@ -565,7 +565,7 @@ struct KernelUi {
     sys_row: adw::ActionRow,
 }
 
-/// The helper-update widgets (About): status, the newer release with Notes and one
+/// The helper-update widgets: status, the newer release with Notes and one
 /// action (Download -> Update…), the command when a package manager updates the
 /// helper, Go Back to the version before the last update.
 struct HelperUi {
@@ -574,7 +574,9 @@ struct HelperUi {
     avail: adw::ActionRow,
     notes: gtk::Button,
     action: gtk::Button,
-    command: LongInfo,
+    check: adw::ActionRow,
+    check_btn: gtk::Button,
+    command: adw::ActionRow,
     back: adw::ActionRow,
     back_btn: gtk::Button,
     /// what the action button does now: (verb, version)
@@ -582,7 +584,7 @@ struct HelperUi {
     busy: Cell<bool>,
 }
 
-/// The Mesa channel widgets (Performance): status, on/off, the newer release with
+/// The Mesa channel widgets: status, on/off, the newer release with
 /// Notes and one action (Download -> Install…), Check Now, Go Back, and a Keep
 /// banner while a version is on trial.
 struct MesaUi {
@@ -610,10 +612,32 @@ fn short_tag(t: &str) -> &str {
     t.strip_prefix("kernel-").unwrap_or(t)
 }
 
-fn content_page(title: &str, child: &impl IsA<gtk::Widget>, banner: Option<&adw::Banner>) -> adw::NavigationPage {
+fn helper_action(own: bool, installable: bool, available: &str, downloaded: &str) -> &'static str {
+    if !own || !installable || available.is_empty() {
+        ""
+    } else if available == downloaded {
+        "install"
+    } else {
+        "download"
+    }
+}
+
+fn set_last_check(row: &adw::ActionRow, p: &Props) {
+    let last = dbus::t(p, "LastCheck").unwrap_or(0);
+    let when = if last == 0 {
+        "Never".to_string()
+    } else {
+        glib::DateTime::from_unix_local(last as i64).ok().and_then(|d| d.format("%Y-%m-%d %H:%M").ok()).map(|g| g.to_string()).unwrap_or_default()
+    };
+    if row.subtitle().as_deref() != Some(when.as_str()) {
+        row.set_subtitle(&when);
+    }
+}
+
+fn content_page(title: &str, child: &impl IsA<gtk::Widget>, banners: &[&adw::Banner]) -> adw::NavigationPage {
     let tv = adw::ToolbarView::new();
     tv.add_top_bar(&adw::HeaderBar::new());
-    if let Some(b) = banner {
+    for &b in banners {
         tv.add_top_bar(b);
     }
     tv.set_content(Some(child));
@@ -776,32 +800,6 @@ impl Ui {
         let th_throttle = info(&th_group, "Throttling");
         let th_all = adw::ExpanderRow::builder().title("All Sensors").build();
         th_group.add(&th_all);
-        let me_group = group(&b, "Graphics Drivers", "The project's Mesa build for Vulkan and OpenCL, from its GitHub releases. Your distribution's Mesa stays installed.");
-        group_help(&me_group, "Switched on, applications started after the next login use it for Vulkan and OpenCL; the desktop and GL stay on \
-            the distribution's Mesa. A version switched on is on trial: keep it once your applications work, or the third start without \
-            Keep switches back by itself. For a single program, either way: tb323fu-mesa run COMMAND, tb323fu-mesa distro COMMAND.");
-        let me_state = info(&me_group, "Status");
-        let me_on = switch(&me_group, "Use the Project's Mesa", "From the next login");
-        let me_avail = adw::ActionRow::builder().title("New Version").build();
-        me_avail.set_subtitle_lines(1);
-        let me_notes = gtk::Button::with_label("Notes");
-        me_notes.set_valign(gtk::Align::Center);
-        me_notes.add_css_class("flat");
-        let me_action = gtk::Button::with_label("Download");
-        me_action.set_valign(gtk::Align::Center);
-        me_action.add_css_class("suggested-action");
-        me_avail.add_suffix(&me_notes);
-        me_avail.add_suffix(&me_action);
-        me_avail.set_visible(false);
-        me_group.add(&me_avail);
-        let (_, me_check_btn) = button(&me_group, "New Versions", "", "Check Now");
-        let (me_back, me_back_btn) = button(&me_group, "Previous Version", "", "Go Back…");
-        me_back_btn.add_css_class("destructive-action");
-        me_back.set_visible(false);
-        me_group.set_visible(false);
-        let me_banner = adw::Banner::new("");
-        me_banner.set_button_label(Some("Keep"));
-
         // Torch & LED ring
         let (p_led, b) = page_box();
         let torch_group = group(&b, "Torch", "");
@@ -860,23 +858,19 @@ impl Ui {
         group_help(&g, "Only turn this on for development: anyone with a cable gets a root console. Turning it on asks for authentication.");
         let usb_dev = switch(&g, "USB Developer Mode", "");
 
-        // Emergency key
-        let (p_ek, b) = page_box();
-        let g = group(&b, "", "Hold both volume keys to restart into Android.");
-        group_help(&g, "Works even when the desktop is frozen.");
-        let ek_enabled = switch(&g, "Restart into Android with Volume Keys", "");
-        let ek_hold = spin(&g, "Hold Time (s)", "", 3.0, 30.0, 1.0);
-
         // Android
         let (p_and, b) = page_box();
-        let g = group(&b, "", "Android stays installed; Linux takes its boot slot.");
-        group_help(&g, "Restarting into Android writes the Android boot image back into the boot slot. Linux returns when you flash it again.");
-        let and_avail = info(&g, "Android Image");
-        let and_hash = info_long(&g, "Image SHA-256", &toasts);
-        let and_auth = switch(&g, "Require Authentication", "");
-        let g = group(&b, "", "");
-        let (and_row, and_switch) = button(&g, "Restart into Android", "", "Restart…");
+        let and_group = group(&b, "Android Boot Image", "Restarting into Android replaces the Linux boot image.");
+        group_help(&and_group, "To return to Linux, use Switch to Linux in KernelSU if installed, or flash the Linux boot image again.");
+        let and_avail = info(&and_group, "Android Image");
+        let and_hash = info_long(&and_group, "Image SHA-256", &toasts);
+        let and_auth = switch(&and_group, "Require Authentication", "Does not affect the volume key shortcut");
+        let (and_row, and_switch) = button(&and_group, "Restart into Android", "", "Restart…");
         and_switch.add_css_class("destructive-action");
+
+        let ek_group = group(&b, "Emergency Key", "Hold both volume keys to restart into Android, even when the desktop is frozen.");
+        let ek_enabled = switch(&ek_group, "Restart into Android with Volume Keys", "");
+        let ek_hold = spin(&ek_group, "Hold Time (s)", "", 3.0, 30.0, 1.0);
 
         // Systems (multiboot)
         let (p_boot, b) = page_box();
@@ -924,6 +918,43 @@ impl Ui {
         let g = group(&b, "Firmware", "Files from your tablet, checked against the manifest.");
         let ab_fw = adw::ExpanderRow::builder().title("Firmware Files").build();
         g.add(&ab_fw);
+
+        // Updates
+        let (p_updates, b) = page_box();
+        let hu_group = group(&b, "Helper Updates", "");
+        group_help(&hu_group, "On installations with a built-in updater, the helper restarts with the new version. If it does not answer within 30 seconds, the version before \
+            comes back by itself. Restart this app to use its new version; the GNOME extension's new version loads at the next login.");
+        let hu_state = info(&hu_group, "Status");
+        let hu_avail = adw::ActionRow::builder().title("New Version").build();
+        hu_avail.set_subtitle_lines(1);
+        let hu_notes = gtk::Button::with_label("Notes");
+        hu_notes.set_valign(gtk::Align::Center);
+        hu_avail.set_activatable_widget(Some(&hu_notes));
+        let hu_action = gtk::Button::with_label("Download");
+        hu_action.set_valign(gtk::Align::Center);
+        hu_action.add_css_class("suggested-action");
+        hu_avail.add_suffix(&hu_notes);
+        hu_avail.add_suffix(&hu_action);
+        hu_avail.set_visible(false);
+        hu_group.add(&hu_avail);
+        let (hu_command, copy) = button(&hu_group, "How to Update", "", "Copy");
+        hu_command.set_use_markup(false);
+        hu_command.set_subtitle_lines(0);
+        hu_command.set_visible(false);
+        let t = toasts.clone();
+        let command = hu_command.downgrade();
+        copy.connect_clicked(move |b| {
+            if let Some(text) = command.upgrade().and_then(|row| row.subtitle()) {
+                b.clipboard().set_text(&text);
+                t.add_toast(adw::Toast::new("Copied"));
+            }
+        });
+        let (hu_check, hu_check_btn) = button(&hu_group, "Last Check", "", "Check Now");
+        let (hu_back, hu_back_btn) = button(&hu_group, "Previous Version", "", "Go Back…");
+        hu_back_btn.add_css_class("destructive-action");
+        hu_back.set_visible(false);
+        hu_group.set_visible(false);
+
         let kn_group = group(&b, "Kernel Updates", "Releases of the project on GitHub, packed into your own boot image.");
         group_help(&kn_group, "A new kernel is tried on the next start. Once a system has run with it for 90 seconds it is kept \
             (testing channel and kernels from a file: when you press Keep). If it does not get that far twice, the previous \
@@ -951,47 +982,51 @@ impl Ui {
         kn_back_btn.add_css_class("destructive-action");
         kn_back.set_visible(false);
         let kn_banner = adw::Banner::new("");
-        let hu_group = group(&b, "Helper Updates", "New versions of Open Device Helper from the project's GitHub releases.");
-        group_help(&hu_group, "The helper restarts with the new version. If it does not answer within 30 seconds, the version before \
-            comes back by itself. Restart this app to use its new version; the GNOME extension's new version loads at the next login.");
-        let hu_state = info(&hu_group, "Status");
-        let hu_avail = adw::ActionRow::builder().title("New Version").build();
-        hu_avail.set_subtitle_lines(1);
-        let hu_notes = gtk::Button::with_label("Notes");
-        hu_notes.set_valign(gtk::Align::Center);
-        hu_notes.add_css_class("flat");
-        let hu_action = gtk::Button::with_label("Download");
-        hu_action.set_valign(gtk::Align::Center);
-        hu_action.add_css_class("suggested-action");
-        hu_avail.add_suffix(&hu_notes);
-        hu_avail.add_suffix(&hu_action);
-        hu_avail.set_visible(false);
-        hu_group.add(&hu_avail);
-        let hu_command = info_long(&hu_group, "New Version", &toasts);
-        hu_command.row.set_visible(false);
-        let (hu_back, hu_back_btn) = button(&hu_group, "Previous Version", "", "Go Back…");
-        hu_back_btn.add_css_class("destructive-action");
-        hu_back.set_visible(false);
-        hu_group.set_visible(false);
+
+        let me_group = group(&b, "Graphics Drivers", "The project's Mesa build for Vulkan and OpenCL, from its GitHub releases. Your distribution's Mesa stays installed.");
+        group_help(&me_group, "Switched on, applications started after the next login use it for Vulkan and OpenCL; the desktop and GL stay on \
+            the distribution's Mesa. A version switched on is on trial: keep it once your applications work, or the third start without \
+            Keep switches back by itself. For a single program, either way: tb323fu-mesa run COMMAND, tb323fu-mesa distro COMMAND.");
+        let me_state = info(&me_group, "Status");
+        let me_on = switch(&me_group, "Use the Project's Mesa", "From the next login");
+        let me_avail = adw::ActionRow::builder().title("New Version").build();
+        me_avail.set_subtitle_lines(1);
+        let me_notes = gtk::Button::with_label("Notes");
+        me_notes.set_valign(gtk::Align::Center);
+        me_notes.add_css_class("flat");
+        let me_action = gtk::Button::with_label("Download");
+        me_action.set_valign(gtk::Align::Center);
+        me_action.add_css_class("suggested-action");
+        me_avail.add_suffix(&me_notes);
+        me_avail.add_suffix(&me_action);
+        me_avail.set_visible(false);
+        me_group.add(&me_avail);
+        let (_, me_check_btn) = button(&me_group, "New Versions", "", "Check Now");
+        let (me_back, me_back_btn) = button(&me_group, "Previous Version", "", "Go Back…");
+        me_back_btn.add_css_class("destructive-action");
+        me_back.set_visible(false);
+        me_group.set_visible(false);
+        let me_banner = adw::Banner::new("");
+        me_banner.set_button_label(Some("Keep"));
 
         // Navigation
         let sidebar = gtk::ListBox::new();
         sidebar.add_css_class("navigation-sidebar");
         sidebar.set_selection_mode(gtk::SelectionMode::Single);
-        let defs: [(&str, &str, &'static [&'static str], &gtk::ScrolledWindow, Option<&adw::Banner>); 10] = [
-            ("Battery", "battery-good-symbolic", &["Battery"], &p_bat, None),
-            ("Display", "video-display-symbolic", &["Refresh", "Thermal", "Touch"], &p_ref, None),
-            ("Performance", "power-profile-balanced-symbolic", &["Gpu", "Thermal", "Memory"], &p_gpu, Some(&me_banner)),
-            ("Lights & Vibration", "display-brightness-symbolic", &["Torch", "LedRing", "Haptics"], &p_led, None),
-            ("USB", "media-removable-symbolic", &["Usb"], &p_usb, None),
-            ("Emergency Key", "dialog-warning-symbolic", &["EmergencyKey"], &p_ek, None),
-            ("Systems", "drive-multidisk-symbolic", &["Boot"], &p_boot, Some(&boot_banner)),
-            ("Android", "system-reboot-symbolic", &["Android"], &p_and, None),
-            ("Diagnostics", "preferences-system-details-symbolic", &["Diagnostics"], &p_diag, None),
-            ("About", "help-about-symbolic", &[""], &p_about, Some(&kn_banner)),
+        let defs: [(&str, &str, &'static [&'static str], &gtk::ScrolledWindow, &[&adw::Banner]); PAGE_NAMES.len()] = [
+            ("Battery", "battery-good-symbolic", &["Battery"], &p_bat, &[]),
+            ("Display", "video-display-symbolic", &["Refresh", "Thermal", "Touch"], &p_ref, &[]),
+            ("Performance", "power-profile-balanced-symbolic", &["Gpu", "Thermal", "Memory"], &p_gpu, &[]),
+            ("Lights & Vibration", "display-brightness-symbolic", &["Torch", "LedRing", "Haptics"], &p_led, &[]),
+            ("USB", "media-removable-symbolic", &["Usb"], &p_usb, &[]),
+            ("Systems", "drive-multidisk-symbolic", &["Boot"], &p_boot, &[&boot_banner]),
+            ("Android", "system-reboot-symbolic", &["Android", "EmergencyKey"], &p_and, &[]),
+            ("Updates", "software-update-available-symbolic", &["Kernel", "HelperUpdate", "Mesa"], &p_updates, &[&kn_banner, &me_banner]),
+            ("Diagnostics", "preferences-system-details-symbolic", &["Diagnostics"], &p_diag, &[]),
+            ("About", "help-about-symbolic", &[""], &p_about, &[]),
         ];
         let mut pages = Vec::new();
-        for (title, icon, objects, page, banner) in defs {
+        for (title, icon, objects, page, banners) in defs {
             let bx = gtk::Box::new(gtk::Orientation::Horizontal, 12);
             bx.append(&gtk::Image::from_icon_name(icon));
             let l = gtk::Label::new(Some(title));
@@ -1000,7 +1035,7 @@ impl Ui {
             bx.append(&l);
             let row = gtk::ListBoxRow::builder().child(&bx).build();
             sidebar.append(&row);
-            pages.push(Page { objects, row, nav: content_page(title, page, banner) });
+            pages.push(Page { objects, row, nav: content_page(title, page, banners) });
         }
         let scroller = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&sidebar).build();
         let menu = gio::Menu::new();
@@ -1147,6 +1182,8 @@ impl Ui {
             usb_dev,
             usb_ports_group,
             usb_ports_rows: RefCell::new(Vec::new()),
+            ek_group,
+            and_group,
             ek_enabled,
             ek_hold,
             and_avail,
@@ -1199,6 +1236,8 @@ impl Ui {
                 avail: hu_avail,
                 notes: hu_notes,
                 action: hu_action,
+                check: hu_check,
+                check_btn: hu_check_btn,
                 command: hu_command,
                 back: hu_back,
                 back_btn: hu_back_btn,
@@ -1229,7 +1268,9 @@ impl Ui {
     }
 
     fn toast(&self, msg: &str) {
-        self.toasts.add_toast(adw::Toast::new(msg));
+        let toast = adw::Toast::new(msg);
+        toast.set_use_markup(false);
+        self.toasts.add_toast(toast);
     }
 
     fn hold(&self, obj: &'static str) {
@@ -1796,17 +1837,6 @@ impl Ui {
         let features = root.as_ref().map(|r| dbus::strs(r, "Features")).unwrap_or_default();
         // presence from the Features list, so a busy object keeps its page
         let present = |o: &str| o.is_empty() || features.iter().any(|f| f == o);
-        let had_selection = self.sidebar.selected_row().is_some_and(|r| r.is_visible());
-        for p in &self.pages {
-            p.row.set_visible(p.objects.iter().any(|o| present(o)));
-        }
-        if !had_selection {
-            // first refresh or reconnect: back to the page the user was on
-            let want = self.selected.get().and_then(|i| self.pages.get(i)).filter(|p| p.row.is_visible());
-            if let Some(p) = want.or_else(|| self.pages.iter().find(|p| p.row.is_visible())) {
-                self.sidebar.select_row(Some(&p.row));
-            }
-        }
         // an object that became busy while the poll ran keeps its widgets
         let p = |o: &str| if self.busy(o) { None } else { props.get(o).and_then(|x| x.as_ref()) };
         if let Some(b) = p("Battery") {
@@ -1929,13 +1959,42 @@ impl Ui {
             }
             _ => {}
         }
+        self.and_group.set_visible(present("Android"));
+        self.ek_group.set_visible(present("EmergencyKey"));
+        // HelperUpdate and Mesa may exist without entries in Features.
+        for p in &self.pages {
+            p.row.set_visible(p.objects.iter().any(|o| match *o {
+                "HelperUpdate" => self.hu.group.get_visible(),
+                "Mesa" => self.me.group.get_visible(),
+                _ => present(o),
+            }));
+        }
+        if !self.sidebar.selected_row().is_some_and(|r| r.get_visible()) {
+            // first refresh or reconnect: back to the page the user was on
+            let want = self.selected.get().and_then(|i| self.pages.get(i)).filter(|p| p.row.get_visible());
+            if let Some(p) = want.or_else(|| self.pages.iter().find(|p| p.row.get_visible())) {
+                self.sidebar.select_row(Some(&p.row));
+            }
+        }
         self.updating.set(false);
     }
 
     fn update_helper(&self, p: &Props) {
         let s = |k: &str| dbus::s(p, k).unwrap_or_default();
         let (avail, downloaded, prev, state) = (s("Available"), s("Downloaded"), s("Previous"), s("State"));
-        let own = s("Method") == "self";
+        let method = s("Method");
+        let own = method == "self";
+        let installable = dbus::b(p, "Installable").unwrap_or(false);
+        let description = match method.as_str() {
+            "nix" => "NixOS manages this app. Update the input in your system configuration and rebuild.".into(),
+            "self" if !avail.is_empty() && !installable => "This release is unavailable for in-app installation.".into(),
+            "self" => "New versions of Open Device Helper from the project's GitHub releases.".into(),
+            _ => format!("Update through your package manager. {}", s("Reason")),
+        };
+        if self.hu.group.description().as_deref() != Some(description.as_str()) {
+            self.hu.group.set_description(Some(&description));
+        }
+        set_last_check(&self.hu.check, p);
         let lu: HashMap<String, String> = dbus::dict_ss(p, "LastUpdate").into_iter().collect();
         let g = |k: &str| lu.get(k).cloned().unwrap_or_default();
         let label = match state.as_str() {
@@ -1946,39 +2005,38 @@ impl Ui {
             "interrupted" => "An update was interrupted: go back to the previous version".into(),
             _ => match g("result").as_str() {
                 "rolled-back" if g("to") != s("Version") && !avail.is_empty() => format!("{} did not start; back on {}", g("to"), g("from")),
-                _ if !avail.is_empty() => format!("Version {} (version {avail} is available)", s("Version")),
-                _ => format!("Version {} (up to date)", s("Version")),
+                _ => format!("Version {}", s("Version")),
             },
         };
         set_text(&self.hu.state, &label);
         set_class(&self.hu.state, "warning", state == "interrupted");
 
-        let next: (&'static str, String) = if avail.is_empty() || !own || !dbus::b(p, "Installable").unwrap_or(false) {
-            ("", String::new())
-        } else if downloaded == avail {
-            ("install", avail.clone())
-        } else {
-            ("download", avail.clone())
-        };
-        self.hu.avail.set_visible(!next.0.is_empty());
-        if !next.0.is_empty() {
+        let verb = helper_action(own, installable, &avail, &downloaded);
+        self.hu.avail.set_visible(!avail.is_empty());
+        self.hu.action.set_visible(!verb.is_empty());
+        if !avail.is_empty() {
             let title = format!("Helper {avail} Available");
             if self.hu.avail.title() != title {
                 self.hu.avail.set_title(&title);
             }
-            let btn = if next.0 == "install" { "Update…" } else { "Download" };
+            let btn = if verb == "install" { "Update…" } else { "Download" };
             if self.hu.action.label().as_deref() != Some(btn) {
                 self.hu.action.set_label(btn);
             }
         }
-        *self.hu.next.borrow_mut() = next;
-        let cmd_row = !avail.is_empty() && !own;
-        self.hu.command.row.set_visible(cmd_row);
+        let cmd = s("UpdateCommand");
+        let cmd_row = !avail.is_empty() && !own && !cmd.is_empty();
+        self.hu.command.set_visible(cmd_row);
         if cmd_row {
-            self.hu.command.row.set_title(&format!("Helper {avail} Available"));
-            let cmd = s("UpdateCommand");
-            self.hu.command.set(&cmd, &cmd);
+            let title = if method == "nix" { "Example for a tb323fu-linux Flake Input" } else { "How to Update" };
+            if self.hu.command.title() != title {
+                self.hu.command.set_title(title);
+            }
+            if self.hu.command.subtitle().as_deref() != Some(cmd.as_str()) {
+                self.hu.command.set_subtitle(&cmd);
+            }
         }
+        *self.hu.next.borrow_mut() = (verb, avail);
         let back = own && !prev.is_empty();
         self.hu.back.set_visible(back);
         if back {
@@ -1998,7 +2056,7 @@ impl Ui {
         if self.hu.busy.replace(true) {
             return;
         }
-        for b in [&self.hu.action, &self.hu.back_btn] {
+        for b in [&self.hu.action, &self.hu.check_btn, &self.hu.back_btn] {
             b.set_sensitive(false);
         }
         let client = self.client.borrow().clone();
@@ -2008,7 +2066,7 @@ impl Ui {
                 .await
                 .unwrap_or_else(|_| Err("Something went wrong".into()));
             ui.hu.busy.set(false);
-            for b in [&ui.hu.action, &ui.hu.back_btn] {
+            for b in [&ui.hu.action, &ui.hu.check_btn, &ui.hu.back_btn] {
                 b.set_sensitive(true);
             }
             match &res {
@@ -2021,6 +2079,8 @@ impl Ui {
     }
 
     fn connect_helper(self: &Rc<Self>) {
+        let ui = self.clone();
+        self.hu.check_btn.connect_clicked(move |_| ui.helper_call("Check", ()));
         let ui = self.clone();
         self.hu.action.connect_clicked(move |_| {
             let (verb, v) = ui.hu.next.borrow().clone();
@@ -2669,7 +2729,7 @@ impl Ui {
             "ready" => "Ready to install".into(),
             "pending-reboot" => format!("Restart to try {trial}"),
             "trial" => format!("Trying {trial}, start {tries} of {max}"),
-            "rolled-back" => format!("{failed} did not start"),
+            "rolled-back" => format!("{failed} was rolled back"),
             _ if dbus::b(p, "IndexExpired") == Some(true) => "Release list expired".into(),
             _ if !avail.is_empty() => "Update available".into(),
             _ if dbus::t(p, "LastCheck").unwrap_or(0) == 0 => "Not checked yet".into(),
@@ -2687,7 +2747,7 @@ impl Ui {
             ("", String::new())
         };
         let show = !next.0.is_empty();
-        if self.kn.avail.is_visible() != show {
+        if self.kn.avail.get_visible() != show {
             self.kn.avail.set_visible(show);
         }
         if show {
@@ -2714,15 +2774,7 @@ impl Ui {
         }
         *self.kn.next.borrow_mut() = next;
 
-        let last = dbus::t(p, "LastCheck").unwrap_or(0);
-        let when = if last == 0 {
-            "Never".to_string()
-        } else {
-            glib::DateTime::from_unix_local(last as i64).ok().and_then(|d| d.format("%Y-%m-%d %H:%M").ok()).map(|g| g.to_string()).unwrap_or_default()
-        };
-        if self.kn.check.subtitle().as_deref() != Some(when.as_str()) {
-            self.kn.check.set_subtitle(&when);
-        }
+        set_last_check(&self.kn.check, p);
         if !self.busy("Kernel") {
             set_combo(&self.kn.channel, &CHANNELS, dbus::s(p, "Channel"));
             set_switch(&self.kn.auto, dbus::b(p, "AutoCheck"));
@@ -2735,11 +2787,11 @@ impl Ui {
                 self.kn.back.set_subtitle(&sub);
             }
         }
-        // banner on About: Keep (testing channel) or the rollback notice
+        // banner on Updates: Keep (testing channel) or the rollback notice
         let (kind, text, btn): (&'static str, String, &str) = if keep {
             ("keep", format!("Trying kernel {trial}: keep it if everything works"), "Keep")
         } else if state == "rolled-back" {
-            ("dismiss", format!("Kernel {failed} did not start twice; back on {good}"), "Dismiss")
+            ("dismiss", format!("Kernel {failed} was rolled back"), "Dismiss")
         } else {
             ("", String::new(), "")
         };
@@ -2759,7 +2811,7 @@ impl Ui {
         self.kn.sys_group.set_visible(on_trial);
         if on_trial {
             let sub = if keep {
-                format!("{trial}: kept when you press Keep (About), else back to {good} after {max} starts")
+                format!("To keep {trial}, select Keep in Updates. Otherwise the device returns to {good} after {max} starts.")
             } else {
                 format!("{trial}: kept once a system has run 90 s with it")
             };
@@ -3173,10 +3225,19 @@ impl Ui {
     }
 }
 
+// In sidebar order.
+const PAGE_NAMES: [&str; 10] = ["battery", "display", "performance", "lights", "usb", "systems", "android", "updates", "diagnostics", "about"];
+
+fn page_index(name: &str) -> Option<usize> {
+    let name = if name == "emergency-key" { "android" } else { name };
+    PAGE_NAMES.iter().position(|p| *p == name)
+}
+
 const USAGE: &str = "usage: tb323fu-settings [--help] [--version] [--page NAME] [--maximized]
 
   --page NAME   open on this page (battery, display, performance, lights, usb,
-                emergency-key, systems, android, diagnostics, about)
+                systems, android, updates, diagnostics, about)
+                emergency-key is an alias for android
   --maximized   open the window maximized
 
 GTK4/libadwaita settings for the Lenovo Legion Tab Gen 5 (TB323FU).
@@ -3192,10 +3253,9 @@ fn main() -> glib::ExitCode {
         println!("tb323fu-settings {}", env!("CARGO_PKG_VERSION"));
         return glib::ExitCode::SUCCESS;
     }
-    const PAGE_NAMES: [&str; 10] = ["battery", "display", "performance", "lights", "usb", "emergency-key", "systems", "android", "diagnostics", "about"];
     let page = args.iter().position(|a| a == "--page").and_then(|i| args.get(i + 1)).map(|n| n.to_lowercase());
     let page = match page {
-        Some(n) => match PAGE_NAMES.iter().position(|p| *p == n) {
+        Some(n) => match page_index(&n) {
             Some(i) => Some(i),
             None => {
                 eprintln!("{USAGE}");
@@ -3247,7 +3307,7 @@ fn main() -> glib::ExitCode {
         // opened on once the window is up
         let ui3 = ui.clone();
         glib::timeout_add_local_once(Duration::from_millis(300), move || {
-            if let Some(p) = page.and_then(|i| ui3.pages.get(i)).filter(|p| p.row.is_visible()) {
+            if let Some(p) = page.and_then(|i| ui3.pages.get(i)).filter(|p| p.row.get_visible()) {
                 p.row.grab_focus();
                 ui3.sidebar.select_row(Some(&p.row));
                 ui3.split.set_show_content(true);
@@ -3255,4 +3315,30 @@ fn main() -> glib::ExitCode {
         });
     });
     app.run_with_args::<&str>(&[])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_names() {
+        assert_eq!(page_index("emergency-key"), page_index("android"));
+        assert!(page_index("android").is_some());
+        assert_ne!(page_index("updates"), page_index("about"));
+        for (index, name) in PAGE_NAMES.iter().enumerate() {
+            assert_eq!(page_index(name), Some(index));
+        }
+        assert_eq!(page_index("unknown"), None);
+    }
+
+    #[test]
+    fn only_offer_installation_for_self_managed_releases() {
+        assert_eq!(helper_action(false, true, "2", "2"), "");
+        assert_eq!(helper_action(false, true, "2", ""), "");
+        assert_eq!(helper_action(true, false, "2", ""), "");
+        assert_eq!(helper_action(true, true, "", ""), "");
+        assert_eq!(helper_action(true, true, "2", "1"), "download");
+        assert_eq!(helper_action(true, true, "2", "2"), "install");
+    }
 }

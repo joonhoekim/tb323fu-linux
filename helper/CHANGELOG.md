@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Updates** brings helper, kernel and graphics driver updates together. Check for helper updates and read
+  release notes even when NixOS or a package manager handles installation.
+- **Android** now includes the emergency volume key shortcut. `--page emergency-key` still works.
+
 ## 0.4.13 — 2026-12-22
 
 - **The quick-settings extension now supports GNOME Shell 51.**

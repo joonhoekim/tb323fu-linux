@@ -54,19 +54,23 @@ without its coupling to Ubuntu, GNOME and apt.
   - **Display:** refresh policy, idle timing presets or custom times, panel heat protection, double tap to wake
     (kernels with the gesture).
   - **Performance:** profile (power-saver / balanced / performance) with CPU and GPU limits, low-latency Wi-Fi, thermal
-    profile, CPU boost, compressed swap ([zram](after-install.md#swap-zram)), temperatures, Graphics Drivers
-    ([Mesa](#graphics-drivers-mesa)).
+    profile, CPU boost, compressed swap ([zram](after-install.md#swap-zram)), temperatures.
   - **Lights & Vibration:** torch, LED ring mode and color (nine-color palette; `tb323fu-ctl` takes any `#rrggbb`),
     breathing, notification pulse, vibration strength with a test.
   - **USB:** wake sources, USB-C port roles, developer mode.
-  - **Emergency Key:** on/off and hold time for volume up + volume down.
-  - **Systems:** every system the boot loader can see; tap a row for restart into / next start / default. Problems show
-    in the subtitle (`baldur-root-sd · No sound or Wi-Fi`).
-  - **Android:** restart into Android, and whether that asks for authentication.
+  - **Systems:** Linux installations the boot loader can see. Tap a row to restart into one, boot it once or make
+    it the default. Problems show in the subtitle (`baldur-root-sd · No sound or Wi-Fi`).
+  - **Android:** restart into Android, require authentication for the restart, or configure **Emergency Key**
+    (hold both volume keys to restart into Android). `--page emergency-key` also opens this page.
   - **Diagnostics:** an export of logs and state for bug reports.
-  - **About:** versions and firmware, [Kernel Updates](#kernel-updates), [Helper Updates](#helper-updates), and an About
-    dialog with copyable debug information.
+  - **Updates:** [Kernel Updates](#kernel-updates), [Helper Updates](#helper-updates) and
+    [Graphics Drivers (Mesa)](#graphics-drivers-mesa).
+  - **About:** versions, camera software and firmware files. The app menu opens the About dialog with copyable debug
+    information.
 - **KDE Plasma applet** (later): QML plasmoid over the same D-Bus API.
+
+Open the updates page directly with `tb323fu-settings --page updates`. In 0.4.13, look under **About** for
+kernel and helper updates and **Performance** for graphics drivers. **Emergency Key** has its own page in that version.
 
 ## Multiboot
 
@@ -125,7 +129,7 @@ A kernel that dies **before** the initramfs runs cannot be caught. Fastboot is r
 back is EDL, writing `boot_a` from a PC: [recovery](recovery.md#linux-does-not-boot). Android's Switch to Linux restores
 the good kernel instead of one still on trial or one that failed ([android/README.md](../android/README.md)).
 
-**A kernel from a file.** `tb323fu-ctl kernel install-local PATH` or **Install Kernel from File…** installs an `Image`,
+**A kernel from a file.** `tb323fu-ctl kernel install-local PATH` or **Install Kernel from File** installs an `Image`,
 `Image.gz` or a boot image (only its kernel is used) the same way. The helper first shows what is in the file: release,
 `/proc/version` banner, whether it carries the shared modules (without them every root needs its own modules for that
 release), and warnings. Such a kernel is kept only on **Keep** (`--trial`, the default); `--keep` keeps it after 90 s
@@ -136,9 +140,11 @@ configured repository decides what you install ([reference → Kernel updates](h
 
 CLI: `tb323fu-ctl kernel [status] | check | notes TAG | download TAG | install TAG [--reboot] | update [--reboot] |
 inspect PATH | install-local PATH [--trial|--keep] [--name NAME] [--reboot] [--yes] | keep | rollback [--reboot] |
-channel stable|testing | auto-check on|off | helper-notify on|off | dismiss`. App: **About** → Kernel Updates (status,
-Notes, Download → Install… → Restart Now, Check Now, channel, daily check, Install Kernel from File…, Go Back while on
-trial), with a banner for Keep or after an automatic rollback; **Systems** shows a line while a kernel is on trial.
+channel stable|testing | auto-check on|off | helper-notify on|off | dismiss`.
+
+Open **Updates → Kernel Updates** to check for releases, change the channel or install a kernel from a file.
+For a new release, select **Notes** to read about it or **Download → Install… → Restart Now** to try it.
+Look for the **Keep** banner or a rollback message on **Updates**. **Systems** also shows when a kernel is on trial.
 
 ## Helper updates
 
@@ -146,28 +152,32 @@ The helper (daemon, CLI, settings app, GNOME extension and data files) updates *
 tagged `helper-vX.Y.Z`. There are no apt or pacman repositories. Release assets, allowed paths and how an update is
 applied: [reference → Helper updates](helper-reference.md#helper-updates).
 
-**Who updates the helper** depends on who owns the installed files:
+Open **Updates → Helper Updates** to see the installed version and select **Check Now** to look for a new one.
+When an update is available, **Notes** shows what changed. If NixOS or a package manager owns the files, the
+app shows update instructions. Select **Copy** to copy them to the clipboard.
+If you disabled helper notices, run `tb323fu-ctl kernel helper-notify on` to see the release and its actions again.
+On 0.4.13, open **About → Helper Updates** and use `tb323fu-ctl helper notes` if the **Notes** button is missing.
 
 | Installed by | What happens |
 |---|---|
-| `install.sh`, the Fedora and SteamOS builders, the guided Arch Linux ARM install (no package owns it) | the helper updates itself |
-| a Debian package (the guided Ubuntu install) | refused; "install the new version's .deb files (`apt install ./tb323fu-helper_*.deb`)" |
-| an Arch package | refused; build `packaging/arch/PKGBUILD` and `pacman -U` it |
-| an RPM package | refused; update the package |
-| NixOS | refused; `nix flake update tb323fu-linux && sudo nixos-rebuild switch` |
+| `install.sh`, the Fedora and SteamOS builders, the guided Arch Linux ARM install (no package owns it) | Select **Download**, then **Update…**. |
+| a Debian package (the guided Ubuntu install) | Install the new `.deb` files for the components you use with `apt`. |
+| an Arch package | Build `packaging/arch/PKGBUILD` and install with `pacman -U`. |
+| an RPM package | Update the package with your package manager. |
+| NixOS | Update the input in your system flake and rebuild. For example, `nix flake update tb323fu-linux && sudo nixos-rebuild switch`. |
 
-**What happens.** The daily kernel check also looks for a newer helper (while "helper notify" is on). Download needs no
-password. Install asks for the administrator's password, replaces the files, restarts the daemon and checks that the new
-one answers within 30 s; if not, the old version goes back by itself. **Go Back…** restores the previous version (and can
-itself be undone). The settings app needs a restart to show its new version; the GNOME extension loads its new code at
-the next login. Front-ends and daemons of different versions keep working together.
+The daily kernel check also looks for a newer helper while "helper notify" is on.
+
+**When the helper updates itself**, the download needs no password. Installation asks for the administrator's
+password, replaces the files and restarts the daemon. If the new daemon doesn't respond within 30 seconds, the
+helper restores the old version. You can also select **Go Back…** to restore the previous version or undo a rollback.
+Restart the settings app to use the new version. The GNOME extension loads its new code at the next login.
+Front-ends and daemons of different versions keep working together.
 
 **Trust** is the same as for kernel releases, and the helper runs as root.
 
 CLI: `tb323fu-ctl helper [status] | check | notes [VERSION] | download [VERSION] | install [VERSION] |
 update [VERSION] | rollback` (`update`, `install` and `rollback` wait for the restarted helper and print the result).
-App: **About** → Helper Updates (status, Notes, Download → Update…, or the command when a package manager owns the
-helper; Go Back…).
 
 ## Graphics drivers (Mesa)
 
@@ -209,9 +219,11 @@ VK_DRIVER_FILES=$PWD/turnip.json OCL_ICD_VENDORS=$PWD/opencl RUSTICL_ENABLE=free
 </details>
 
 CLI: `tb323fu-ctl mesa [status] | check | notes [VERSION] | download [VERSION] | install [VERSION] | update |
-on | off | keep | rollback | run COMMAND… | distro COMMAND…`. App: **Performance** → Graphics Drivers (status, "Use the
-Project's Mesa", Notes, Download → Install…, Check Now, Go Back…; a Keep banner while on trial). D-Bus:
-[reference → D-Bus API](helper-reference.md#d-bus-api).
+on | off | keep | rollback | run COMMAND… | distro COMMAND…`.
+
+Open **Updates → Graphics Drivers** to check for releases, read the notes, install a version or go back.
+Select **Use the Project's Mesa** to switch it on, then **Keep** in the trial banner.
+See the [D-Bus API](helper-reference.md#d-bus-api).
 
 ## Persistence
 

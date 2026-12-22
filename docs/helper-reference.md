@@ -165,7 +165,7 @@ State on the state root (`/var/lib/tb323fu/`): `kernel-state` (`good=`, `good_sh
 Settings (`[kernel]` in `helper.toml`): `channel` (`stable`), `source` (`github:joonhoekim/tb323fu-linux`),
 `api_url` (`https://api.github.com`; another URL, `http://` or `file://`, only for a local test stand-in made with
 `kernel-release.py fake-api`), `auto_check` (`true`; checks only, never downloads), `helper_notify` (`true`: a
-`helper-vX.Y.Z` release newer than this helper shows in About and `tb323fu-ctl kernel`, with what updates the helper
+`helper-vX.Y.Z` release newer than this helper shows in Updates and `tb323fu-ctl kernel`, with what updates the helper
 on this system; see [Helper updates](#helper-updates)), `require_signature` (`false`; kernel and helper releases),
 `public_keys` (`[]`).
 

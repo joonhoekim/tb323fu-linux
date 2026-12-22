@@ -40,6 +40,9 @@ mismatch. How it works: [android/README.md](../android/README.md).
 | Linux → Android, emergency | hold **volume up + volume down for 10 s**; works with a frozen desktop as long as the kernel runs; letting go earlier cancels | verified (Debian; Ubuntu through the guided installer) |
 | Android → Linux | KernelSU app → Modules → **Switch to Linux** → Action. Writes the last Linux image that ran (or the staged one) to `boot_a`, verifies it, restarts; on a bad write it copies Android back from `boot_b` first | verified |
 
+To change the hold time in Linux, open **Android → Emergency Key** in Open Device Helper. In 0.4.13, open
+**Emergency Key** directly.
+
 A switch takes under a minute. If the Linux image that ran last is a kernel still on trial (below) or one that failed,
 Switch to Linux writes the last confirmed kernel instead and says so.
 
@@ -57,16 +60,18 @@ If neither way works: [Recovery](recovery.md) (EDL with your own backup from [ro
 
 ## Updates
 
-**Kernel.** Open Device Helper → **About** → Kernel Updates, or `tb323fu-ctl kernel update`. The helper checks the
-project's GitHub Releases once a day (it only checks; downloading and installing are your choice). **Stable** is the
-default channel ([latest release](https://github.com/joonhoekim/tb323fu-linux/releases/latest)); **Testing** also
-offers pre-releases. A new kernel starts on trial and is replaced automatically if it fails to start; channels, **Keep**
-and going back: [helper.md → Kernel updates](helper.md#kernel-updates). A kernel you built:
-[custom-kernel.md](custom-kernel.md).
+In Open Device Helper, open **Updates**. If you're on 0.4.13, kernel and helper updates are under **About** and
+graphics drivers are under **Performance**.
 
-**Helper.** Releases tagged `helper-vX.Y.Z` show in **About** → Helper Updates and in `tb323fu-ctl helper`. Whether the
-helper updates itself or you update its package depends on how it was installed (Ubuntu: `apt` owns it; Arch Linux ARM:
-it updates itself; NixOS: `nix flake update`): [helper.md → Helper updates](helper.md#helper-updates).
+**Kernel.** Under **Kernel Updates**, select **Check Now** to look for a new kernel. To update from the terminal,
+run `tb323fu-ctl kernel update`. The daily check leaves downloading and installing to you. **Stable** is the
+default channel ([latest release](https://github.com/joonhoekim/tb323fu-linux/releases/latest)). **Testing** also
+offers pre-releases. See [Kernel updates](helper.md#kernel-updates) for trial boots, **Keep** and rollback,
+or [Custom kernel](custom-kernel.md) to install a kernel you built.
+
+**Helper.** Look under **Helper Updates** or run `tb323fu-ctl helper`. On NixOS and package-managed installs the app shows
+how to update through your system. For other installs, select **Download** and then **Update…**.
+See [Helper updates](helper.md#helper-updates).
 
 **The distribution** updates the usual way (`apt`, `pacman`, `nixos-rebuild`, …). The kernel and its modules come with
 the boot image, not from the distribution's packages.
@@ -80,10 +85,10 @@ desktop keep using the distribution's Mesa either way. It is optional. The patch
 an explanation of each, are in [mesa-a8xx](https://github.com/joonhoekim/mesa-a8xx)
 ([site](https://joonhoekim.github.io/mesa-a8xx/)).
 
-- **Try it:** Open Device Helper → **Performance** → Graphics Drivers → **Check Now**, then Download and Install…, and
+- **Try it:** Open Device Helper → **Updates** → Graphics Drivers → **Check Now**, then Download and Install…, and
   switch on **Use the Project's Mesa**; or `tb323fu-ctl mesa update` and `tb323fu-ctl mesa on`. Applications started
   after the next login use it. The distribution's Mesa stays installed.
-- **On trial:** a version you switch on must be confirmed with **Keep** (banner on the Performance page, or
+- **On trial:** a version you switch on must be confirmed with **Keep** (banner on the Updates page, or
   `tb323fu-ctl mesa keep`). Without Keep, the third start switches back to the distribution's Mesa.
 - **Going back:** `tb323fu-ctl mesa off` (from the next login), or **Go Back…** to the previously installed version.
 - **One program only:** `tb323fu-mesa run COMMAND` uses the project's Mesa and `tb323fu-mesa distro COMMAND` the

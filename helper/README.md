@@ -21,8 +21,8 @@ tb323fu-ctl status
 sudo ./install.sh --uninstall  # settings in /etc/tb323fu are kept
 ```
 
-Updates: an `install.sh` install updates itself from GitHub Releases (`tb323fu-ctl helper update`, or About in the
-settings app; [docs/helper.md](../docs/helper.md#helper-updates)); release sets are made with
+For an `install.sh` installation, open **Updates → Helper Updates** (**About → Helper Updates** in 0.4.13)
+or run `tb323fu-ctl helper update`. See [Helper updates](../docs/helper.md#helper-updates). Build release sets with
 [`tools/helper-release.py`](../tools/helper-release.py) on the oldest supported system (Debian 13).
 
 Packaging: `PREFIX=/usr DESTDIR=$pkgdir ./install.sh` installs into `/usr/libexec`, `/usr/bin`,
@@ -67,9 +67,10 @@ Settings are stored in `/etc/tb323fu/helper.toml` (see `data/helper.toml.example
 
 A GTK4/libadwaita front-end in `crates/tb323fu-settings/` — a separate Cargo workspace, so the daemon and CLI above
 build without GTK development libraries. It reads everything from `tb323fu-helperd` (property poll every 2 s) and
-changes settings through its methods; polkit decides what needs authentication, not the app. Pages: Battery, Display
-(refresh rate, panel heat protection), Performance (profile, CPU/GPU limits, thermal profile, temperatures), Lights & Vibration, USB, Emergency key, Systems, Android, Diagnostics, About (with kernel updates). Pages whose
-object the daemon does not export are hidden; without the daemon the app shows a status page.
+changes settings through its methods. Polkit decides what needs authentication. See the
+[settings pages](../docs/helper.md#front-ends) for the available controls, including the **Updates** page for
+the kernel, helper and graphics drivers. The app hides pages for features the daemon does not expose and
+shows a status page when the daemon is unavailable.
 
 ```sh
 # build dependencies: GTK >= 4.12 and libadwaita >= 1.5 development files (Debian: libgtk-4-dev libadwaita-1-dev)

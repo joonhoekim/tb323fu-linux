@@ -39,9 +39,10 @@ tb323fu-ctl kernel inspect Image.gz          # release, banner, shared modules o
 sudo tb323fu-ctl kernel install-local Image.gz --name "speaker fix" --reboot
 ```
 
-or in Open Device Helper: **About → Kernel Updates → Install Kernel from File…** (same information, asks before
-installing). It is installed like an official update (repacked into your stock boot image, trial, automatic rollback;
-[helper.md → Kernel updates](helper.md#kernel-updates)), with these differences:
+Or open **Updates → Kernel Updates** in Open Device Helper and select **Choose…** next to **Install Kernel from
+File**. In 0.4.13, start from **About**. The app shows the same information and asks before installing.
+The helper repacks your stock boot image and starts a trial with automatic rollback, as for an
+[official kernel update](helper.md#kernel-updates).
 
 - By default (`--trial`) only **Keep** confirms the kernel: `tb323fu-ctl kernel keep`, or the banner in the app. With
   `--keep` it is kept by itself once a system has run 90 s with it.
