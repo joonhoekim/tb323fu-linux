@@ -27,7 +27,7 @@ tools/install/install.sh --answers FILE   # no questions (below)
 | `sdcard` | GPT built with `sgdisk` in a file of the card's size, first 34 and last 33 sectors written to the card from Android (install-manual.md step 4); one partition `baldur-root-sd` | `sgdisk`, `adb` | **the card is wiped** — typed `ERASE` |
 | `rootfs` | the chosen distribution (a [module](distros/README.md), default Ubuntu) into a sparse ext4 image (`IMG_SIZE`, at most the partition), adds `tb323fu-growroot.service`, sets the user's password, shrinks the image to its contents + 2 GiB, gzip | the module's builder, e.g. [`rootfs/ubuntu/build-rootfs.sh`](../../rootfs/ubuntu/build-rootfs.sh) | the PC only |
 | `write` | pushes the image, `zcat \| dd` into the partition, reads it back and compares | `adb` | the partition — typed `WRITE` |
-| `boot` | stages the boot image for the module, writes `boot_a` from the staged copy, checks the hash (on a mismatch: `boot_b` back into `boot_a`, no reboot), reboots | `install-module.sh stage`, `adb` | `boot_a` — typed `FLASH BOOT_A` |
+| `boot` | stages the image, writes `boot_a`, checks the hash and reboots. On write, sync or verification failure it tries to restore Android from `boot_b` and stops without rebooting | `install-module.sh stage`, `adb` | `boot_a` — typed `FLASH BOOT_A` |
 | `firstboot` | what to expect, checks, the way back | — | — |
 
 State (finished steps, hashes, partition, release tags) is kept in `$WORK/state`; a finished step is skipped on the

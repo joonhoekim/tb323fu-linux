@@ -5,6 +5,8 @@
 #
 #   install-module.sh prepare-boot-b   copy the running Android boot image
 #                                      (boot_a) into boot_b once -- the way back
+#                                      (--rewrite to retry a failed write even
+#                                      if the hashes already match)
 #   install-module.sh install          build the switch-to-linux module with
 #                                      android.sha256 = hash of boot_b, install it
 #                                      with ksud (active after the next reboot)
@@ -19,18 +21,32 @@
 set -eo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 su_() { MSYS_NO_PATHCONV=1 adb shell -n "su -c '$*'" | tr -d '\r'; }
-slot_a() { [ "$(adb shell -n getprop ro.boot.slot_suffix | tr -d '\r')" = _a ] || { echo "Android is not running from slot _a"; exit 1; }; }
-hash_of() { su_ "sha256sum /dev/block/by-name/$1" | cut -c1-64; }
+slot_a() {
+	local slot
+	slot=$(adb shell -n getprop ro.boot.slot_suffix | tr -d '\r') || return 1
+	[ "$slot" = _a ] || { echo "Android is not running from slot _a"; exit 1; }
+}
+hash_of() {
+	local hash
+	hash=$(su_ "sha256sum /dev/block/by-name/$1" | cut -c1-64) || return 1
+	[[ $hash =~ ^[0-9a-f]{64}$ ]] || return 1
+	printf '%s\n' "$hash"
+}
 case $1 in
 prepare-boot-b)
 	slot_a
 	a=$(hash_of boot_a); b=$(hash_of boot_b)
 	echo "boot_a $a"; echo "boot_b $b"
-	[ "$a" = "$b" ] && { echo "boot_b already holds the running Android boot image"; exit 0; }
+	if [ "$a" = "$b" ] && [ "${2:-}" != --rewrite ]; then
+		echo "boot_b already holds the running Android boot image"; exit 0
+	fi
 	read -r -p "Copy boot_a (the Android kernel running now) over boot_b? [yes/N] " ok
 	[ "$ok" = yes ] || exit 1
-	su_ "dd if=/dev/block/by-name/boot_a of=/dev/block/by-name/boot_b bs=1M conv=fsync 2>/dev/null; sync"
-	[ "$(hash_of boot_b)" = "$a" ] && echo "boot_b = $a" || { echo "boot_b does not match after the copy"; exit 1; } ;;
+	su_ "dd if=/dev/block/by-name/boot_a of=/dev/block/by-name/boot_b bs=1M conv=fsync 2>/dev/null && sync" ||
+		{ echo "could not write boot_b" >&2; exit 1; }
+	b=$(hash_of boot_b)
+	[ "$b" = "$a" ] || { echo "boot_b does not match after the copy"; exit 1; }
+	echo "boot_b = $a" ;;
 install)
 	slot_a
 	a=$(hash_of boot_a); b=$(hash_of boot_b)

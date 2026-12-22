@@ -25,7 +25,7 @@ img=$D/linux.img
 a=/dev/block/by-name/boot_a
 b=/dev/block/by-name/boot_b
 fail() { echo "! $*"; echo "! stopped, still in Android"; exit 1; }
-h() { sha256sum "$1" | cut -c1-64; }
+h() { sum=$(sha256sum "$1") || return 1; echo "${sum%% *}"; }
 
 android=$(cut -c1-64 "$MOD/android.sha256" 2>/dev/null)
 [ ${#android} -eq 64 ] || fail "module has no android.sha256"
@@ -111,19 +111,22 @@ echo "- checking boot_b (the way back)"
 [ "$(h "$b")" = "$android" ] || fail "boot_b is not the Android image -- there would be no way back"
 [ "$(h "$a")" = "$android" ] || echo "- note: boot_a was not the stock Android image"
 
+write_boot_a() {
+	dd if="$1" of="$a" bs=1M conv=fsync 2>/dev/null && sync || return 1
+	cleanup
+	echo 3 > /proc/sys/vm/drop_caches || return 1
+	[ "$(h "$a")" = "$2" ]
+}
+
 echo "- writing boot_a"
-dd if="$img" of="$a" bs=1M conv=fsync 2>/dev/null
-sync
-cleanup
-echo 3 > /proc/sys/vm/drop_caches
-if [ "$(h "$a")" != "$want" ]; then
-	echo "! boot_a mismatch after the write; restoring Android from boot_b"
-	dd if="$b" of="$a" bs=1M conv=fsync 2>/dev/null; sync
-	echo 3 > /proc/sys/vm/drop_caches
-	[ "$(h "$a")" = "$android" ] && fail "boot_a is Android again" ||
-		fail "boot_a is NEITHER image -- do not reboot; rerun or use EDL"
+if ! write_boot_a "$img" "$want"; then
+	echo "! boot_a write or verification failed, restoring Android from boot_b"
+	if write_boot_a "$b" "$android"; then
+		fail "boot_a is Android again"
+	fi
+	fail "could not verify the Android restore to boot_a -- do not reboot; rerun or use EDL"
 fi
-echo "- boot_a = Linux $(echo $want | cut -c1-16)"
+echo "- boot_a = Linux $(echo "$want" | cut -c1-16)"
 echo "- rebooting into Linux in 3 s (back: volume up+down held 10 s)"
 sleep 3
 reboot

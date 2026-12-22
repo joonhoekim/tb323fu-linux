@@ -29,7 +29,8 @@ running from another root. `test-state-root.sh` checks both scripts' choice offl
 Kernel updates ([docs/helper.md](../docs/helper.md#kernel-updates)): when the saved image is a kernel still on trial
 (installed by the helper, not yet confirmed) or one that failed its trial — by `kernel-state` on the state root — the
 Action button writes the last confirmed image, `linux-good.img`, instead and says so.
-If the written `boot_a` does not verify, it copies Android back from `boot_b` before giving up.
+If writing, syncing or verifying `boot_a` fails, the Action button tries to restore Android from `boot_b`
+and stops without rebooting. If it cannot verify the restore, **do not reboot**.
 
 If both directions fail, the tablet can still be recovered with Qualcomm EDL and a full backup — make one before trying any of this
 ([recovery](../docs/recovery.md)).
@@ -45,7 +46,14 @@ If both directions fail, the tablet can still be recovered with Qualcomm EDL and
 ## Setting it up
 
 `prepare-boot-b`, then `install` (note the printed hash — the Linux side needs it), then `stage linux-boot.img`.
-The guided install script does this in its `wayback` step; the commands are in
-[docs/install-manual.md, step 2](../docs/install-manual.md#2-the-way-back-androids-boot-image-in-boot_b).
+The guided install script prepares the backup and module in its `wayback` step and stages the image in `boot`.
+See [the manual commands](../docs/install-manual.md#2-the-way-back-androids-boot-image-in-boot_b).
+
+If a manual backup write failed, retry with `android/install-module.sh prepare-boot-b --rewrite` while
+Android is still running with its original image in `boot_a`. A matching hash alone can hide a failed
+`fsync`. The guided installer remembers an unfinished backup in its work directory and asks before retrying.
+
+Run `bash android/test-boot-writes.sh` on a Linux PC to test the installer and the Action button offline.
+It uses regular files and a mock `adb`.
 
 Nothing here contains device-specific data; the Android image hash is computed from your own `boot_b`.

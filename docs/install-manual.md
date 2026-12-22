@@ -97,6 +97,10 @@ android/install-module.sh install             # refuses unless boot_a == boot_b;
 android/install-module.sh status              # prints the hashes
 ```
 
+If the backup write fails, stop before installing the module. While Android is still running and
+`boot_a` still holds its original image, retry with `android/install-module.sh prepare-boot-b --rewrite`.
+This repeats the write even if the hashes match after the error.
+
 Keep the printed sha256 of `boot_b`. It goes into the boot image and into every root as
 `/etc/tb323fu/android-boot.sha256`, and `tools/cycle.sh` takes it as `ANDROID_BOOT_SHA256`.[^stale-hash] Put it in a
 small directory the builders read:

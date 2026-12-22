@@ -69,8 +69,11 @@ Each step explains itself first. Steps that write to the tablet make you **type 
 | `sdcard` | builds a partition table on the PC and writes it to the card from Android: one partition `baldur-root-sd` (64 GB on a large card, else the whole card) | pick the size; type `ERASE` | 1 min |
 | `rootfs` | builds Ubuntu 26.04 with GNOME into an image file on the PC (arm64 through qemu), then shrinks and packs it | your user name for the tablet; a password for it (needed for `sudo`, asked after the build) | **20–60 min** |
 | `write` | copies the image to the tablet and writes it into the card's partition, then reads it back and compares | type `WRITE` | 3–10 min |
-| `boot` | writes the Linux boot image to `boot_a` (checked; on a bad write it puts Android back first) and restarts into Linux | type `FLASH BOOT_A` | 1 min |
+| `boot` | writes and verifies the Linux boot image in `boot_a`, then restarts into Linux | type `FLASH BOOT_A` | 1 min |
 | `firstboot` | prints what a good first start looks like and what to check | — | — |
+
+If writing or verifying `boot_a` fails, the installer tries to restore Android from `boot_b` and stops without rebooting.
+If it cannot verify the restore, **do not reboot**. Keep Android running and see [Recovery](recovery.md).
 
 The tablet can stay connected during the `rootfs` build. After the first start: [After installing](after-install.md#first-start).
 
