@@ -1,6 +1,6 @@
-From a1a5eae11ffb767e13a5ec87c81e576ec29553c2 Mon Sep 17 00:00:00 2001
+From 575fb6094f4268a08ab03f659decebbb30a74a72 Mon Sep 17 00:00:00 2001
 From: Abhinav Kumar <quic_abhinavk@quicinc.com>
-Date: Tue, 29 Sep 2026 12:25:36 +0800
+Date: Tue, 8 Dec 2026 19:05:30 +0800
 Subject: [PATCH] drm/msm/dp: add support for sending VCPF packets in DP
  controller
 
@@ -22,7 +22,7 @@ Reviewed-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
  4 files changed, 100 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/gpu/drm/msm/dp/dp_ctrl.c b/drivers/gpu/drm/msm/dp/dp_ctrl.c
-index c0889dfdf..0f83ae2f9 100644
+index e4afb02da..43d4f44f6 100644
 --- a/drivers/gpu/drm/msm/dp/dp_ctrl.c
 +++ b/drivers/gpu/drm/msm/dp/dp_ctrl.c
 @@ -65,6 +65,16 @@
@@ -80,7 +80,7 @@ index c0889dfdf..0f83ae2f9 100644
 +	msm_dp_write_ahb(ctrl, REG_DP_INTR_STATUS5,
 +			 intr_ack | DP_INTERRUPT_STATUS5_MASK);
 +
-+	return intr;
++	return intr & DP_INTERRUPT_STATUS5;
 +}
 +
 +static u32 msm_dp_ctrl_get_mst_vcpf_interrupt_2_3(struct msm_dp_ctrl_private *ctrl)
@@ -94,7 +94,7 @@ index c0889dfdf..0f83ae2f9 100644
 +	msm_dp_write_ahb(ctrl, REG_DP_INTR_STATUS7,
 +			 intr_ack | DP_INTERRUPT_STATUS7_MASK);
 +
-+	return intr;
++	return intr & DP_INTERRUPT_STATUS7;
 +}
 +
  static void msm_dp_ctrl_psr_mainlink_enable(struct msm_dp_ctrl_private *ctrl)
@@ -112,7 +112,7 @@ index c0889dfdf..0f83ae2f9 100644
 +
 +	ctrl = container_of(msm_dp_ctrl, struct msm_dp_ctrl_private, msm_dp_ctrl);
 +
-+	if (!ctrl->mst_active) {
++	if (!ctrl->mst_mode) {
 +		msm_dp_ctrl_push_idle(msm_dp_ctrl);
 +		return;
 +	}
@@ -136,7 +136,7 @@ index c0889dfdf..0f83ae2f9 100644
  static void msm_dp_ctrl_config_ctrl_streams(struct msm_dp_ctrl_private *ctrl,
  					    struct msm_dp_panel *msm_dp_panel)
  {
-@@ -2841,6 +2917,16 @@ irqreturn_t msm_dp_ctrl_isr(struct msm_dp_ctrl *msm_dp_ctrl,
+@@ -2851,6 +2927,16 @@ irqreturn_t msm_dp_ctrl_isr(struct msm_dp_ctrl *msm_dp_ctrl,
  		ret = IRQ_HANDLED;
  	}
  
@@ -222,6 +222,3 @@ index cc74b1ed6..36cfd94ac 100644
  #define REG_DP_MSTLINK_CONFIGURATION_CTRL	(0x00000034)
  #define REG_DP_MSTLINK_TIMESLOT_1_32		(0x00000038)
  #define REG_DP_MSTLINK_TIMESLOT_33_63		(0x0000003c)
--- 
-2.53.0
-

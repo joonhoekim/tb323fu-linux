@@ -1,6 +1,6 @@
-From 4f804c3bf5b40d3931989aa01203ab1e080c69bf Mon Sep 17 00:00:00 2001
+From eac40b785d41e1b2b92e6e1f40eda4a6c2a42280 Mon Sep 17 00:00:00 2001
 From: Yongxing Mou <yongxing.mou@oss.qualcomm.com>
-Date: Tue, 29 Sep 2026 12:25:48 +0800
+Date: Tue, 8 Dec 2026 19:05:42 +0800
 Subject: [PATCH] drm/msm/dp: add atomic stream handling for MST
 
 Add the atomic check, enable and disable operations for MST streams.
@@ -9,28 +9,37 @@ Reserve VC payload bandwidth based on the negotiated link parameters,
 and update the MST payload when enabling or disabling each DP stream.
 Serialize stream updates that access the shared MST link state.
 
+Payload bandwidth is reserved for every enabled CRTC, including one
+that is enabled but not active, as drm_dp_atomic_release_time_slots()
+expects a payload for each of them.
+
+All streams share the main link. It is brought up by the first stream
+that is enabled and torn down when the last one is disabled, unless
+the new state still has an active CRTC on the same MST manager. All
+disables of an atomic commit run before its enables, so without that
+check a connector moving to another CRTC would tear the link down and
+retrain it within the same commit.
+
 Signed-off-by: Abhinav Kumar <quic_abhinavk@quicinc.com>
 Signed-off-by: Yongxing Mou <yongxing.mou@oss.qualcomm.com>
 ---
- drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c |  13 ++
- drivers/gpu/drm/msm/dp/dp_display.c         |  13 +-
- drivers/gpu/drm/msm/dp/dp_display.h         |   1 +
- drivers/gpu/drm/msm/dp/dp_mst_drm.c         | 198 +++++++++++++++++++-
+ drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c |  11 +
+ drivers/gpu/drm/msm/dp/dp_display.c         |  44 ++--
+ drivers/gpu/drm/msm/dp/dp_display.h         |   7 +-
+ drivers/gpu/drm/msm/dp/dp_mst_drm.c         | 217 +++++++++++++++++++-
  drivers/gpu/drm/msm/dp/dp_mst_drm.h         |   3 +-
- drivers/gpu/drm/msm/msm_drv.h               |  22 +++
- 6 files changed, 247 insertions(+), 3 deletions(-)
+ drivers/gpu/drm/msm/msm_drv.h               |  20 ++
+ 6 files changed, 283 insertions(+), 19 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-index f595d3b59..1206b8d81 100644
+index f595d3b59..8b1c06453 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-@@ -3344,16 +3344,29 @@ static const struct drm_encoder_helper_funcs dpu_encoder_helper_funcs = {
+@@ -3344,16 +3344,27 @@ static const struct drm_encoder_helper_funcs dpu_encoder_helper_funcs = {
  static void dpu_encoder_mst_atomic_enable(struct drm_encoder *enc,
  				      struct drm_atomic_commit *state)
  {
-+	if (msm_dp_mst_stream_enable(enc, state))
-+		return;
-+
++	msm_dp_mst_stream_enable(enc, state);
  	dpu_encoder_virt_atomic_enable(enc, state);
  }
  
@@ -55,7 +64,7 @@ index f595d3b59..1206b8d81 100644
  	.atomic_enable   = dpu_encoder_mst_atomic_enable,
  	.atomic_disable  = dpu_encoder_mst_atomic_disable,
 diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
-index 28547a32f..394d71265 100644
+index 773ad8a42..a9e55a608 100644
 --- a/drivers/gpu/drm/msm/dp/dp_display.c
 +++ b/drivers/gpu/drm/msm/dp/dp_display.c
 @@ -487,6 +487,16 @@ static void msm_dp_display_handle_plugged_change(struct msm_dp *msm_dp_display,
@@ -75,28 +84,88 @@ index 28547a32f..394d71265 100644
  static int msm_dp_hpd_unplug_handle(struct msm_dp_display_private *dp)
  {
  	struct platform_device *pdev = dp->msm_dp_display.pdev;
-@@ -1345,7 +1355,8 @@ int msm_dp_mst_register(struct msm_dp *msm_dp_display)
+@@ -1343,7 +1353,7 @@ int msm_dp_mst_register(struct msm_dp *msm_dp_display, unsigned int max_streams)
  
  	dp = container_of(msm_dp_display, struct msm_dp_display_private, msm_dp_display);
  
--	return msm_dp_mst_mgr_init(msm_dp_display, msm_dp_ctrl_get_stream_cnt(dp->ctrl), dp->aux);
-+	return msm_dp_mst_mgr_init(msm_dp_display, dp->link,
-+				   msm_dp_ctrl_get_stream_cnt(dp->ctrl), dp->aux);
+-	return msm_dp_mst_mgr_init(msm_dp_display, max_streams, dp->aux);
++	return msm_dp_mst_mgr_init(msm_dp_display, dp->link, max_streams, dp->aux);
  }
  
  void msm_dp_mst_unregister(struct msm_dp *msm_dp_display)
+@@ -1605,28 +1615,34 @@ void msm_dp_display_atomic_pre_enable(struct msm_dp *msm_dp_display,
+ 		DRM_ERROR("DP display prepare failed, rc=%d\n", rc);
+ }
+ 
+-void msm_dp_display_enable_helper(struct msm_dp *msm_dp_display,
+-				  struct msm_dp_panel *msm_dp_panel,
+-				  const struct msm_dp_mst_slot_info *slots)
++int msm_dp_display_enable_helper(struct msm_dp *msm_dp_display,
++				 struct msm_dp_panel *msm_dp_panel,
++				 const struct msm_dp_mst_slot_info *slots)
+ {
+-	int rc = 0;
++	int rc;
+ 	struct msm_dp_display_private *dp;
+ 
+ 	dp = container_of(msm_dp_display, struct msm_dp_display_private, msm_dp_display);
+ 
+-	if (msm_dp_display->link_ready) {
+-		rc = msm_dp_display_enable(dp, msm_dp_panel, slots);
+-		if (rc)
+-			DRM_ERROR("DP display enable failed, rc=%d\n", rc);
++	if (!msm_dp_display->link_ready)
++		return -ENOLINK;
+ 
+-		rc = msm_dp_display_post_enable(msm_dp_display);
+-		if (rc) {
+-			DRM_ERROR("DP display post enable failed, rc=%d\n", rc);
+-			msm_dp_display_disable(dp, msm_dp_panel);
+-		}
++	rc = msm_dp_display_enable(dp, msm_dp_panel, slots);
++	if (rc) {
++		DRM_ERROR("DP display enable failed, rc=%d\n", rc);
++		return rc;
++	}
++
++	rc = msm_dp_display_post_enable(msm_dp_display);
++	if (rc) {
++		DRM_ERROR("DP display post enable failed, rc=%d\n", rc);
++		msm_dp_display_disable(dp, msm_dp_panel);
++		return rc;
+ 	}
+ 
+ 	drm_dbg_dp(msm_dp_display->drm_dev, "type=%d Done\n", msm_dp_display->connector_type);
++
++	return 0;
+ }
+ 
+ void msm_dp_display_atomic_enable(struct msm_dp *msm_dp_display,
 diff --git a/drivers/gpu/drm/msm/dp/dp_display.h b/drivers/gpu/drm/msm/dp/dp_display.h
-index df5021ba7..0bf5ff5e7 100644
+index 4aa7e71d1..5f94755f7 100644
 --- a/drivers/gpu/drm/msm/dp/dp_display.h
 +++ b/drivers/gpu/drm/msm/dp/dp_display.h
-@@ -66,4 +66,5 @@ int msm_dp_mst_register(struct msm_dp *msm_dp_display);
+@@ -46,9 +46,9 @@ void msm_dp_display_atomic_enable(struct msm_dp *dp_display,
+ enum drm_mode_status msm_dp_display_mode_valid(struct msm_dp *dp,
+ 					       const struct drm_display_info *info,
+ 					       const struct drm_display_mode *mode);
+-void msm_dp_display_enable_helper(struct msm_dp *msm_dp_display,
+-				  struct msm_dp_panel *msm_dp_panel,
+-				  const struct msm_dp_mst_slot_info *slots);
++int msm_dp_display_enable_helper(struct msm_dp *msm_dp_display,
++				 struct msm_dp_panel *msm_dp_panel,
++				 const struct msm_dp_mst_slot_info *slots);
+ void msm_dp_display_disable_helper(struct msm_dp *msm_dp_display,
+ 				   struct msm_dp_panel *msm_dp_panel,
+ 				   const struct msm_dp_mst_slot_info *slots);
+@@ -66,4 +66,5 @@ int msm_dp_mst_register(struct msm_dp *msm_dp_display, unsigned int max_streams)
  void msm_dp_mst_unregister(struct msm_dp *msm_dp_display);
  struct msm_dp_panel *msm_dp_display_get_panel(struct msm_dp *msm_dp_display,
  					      enum msm_dp_stream_id stream_id);
 +bool msm_dp_display_is_plugged(struct msm_dp *msm_dp_display);
  #endif /* _DP_DISPLAY_H_ */
 diff --git a/drivers/gpu/drm/msm/dp/dp_mst_drm.c b/drivers/gpu/drm/msm/dp/dp_mst_drm.c
-index 88687b97e..fd8fd6fd1 100644
+index 41ac73c38..94ab0ce4a 100644
 --- a/drivers/gpu/drm/msm/dp/dp_mst_drm.c
 +++ b/drivers/gpu/drm/msm/dp/dp_mst_drm.c
 @@ -31,8 +31,11 @@ struct msm_dp_mst {
@@ -111,7 +180,7 @@ index 88687b97e..fd8fd6fd1 100644
  };
  
  static void dp_mst_connector_destroy(struct drm_connector *connector)
-@@ -133,6 +136,45 @@ static int msm_dp_mst_connector_atomic_check(struct drm_connector *connector,
+@@ -135,6 +138,42 @@ static int msm_dp_mst_connector_atomic_check(struct drm_connector *connector,
  	return drm_dp_atomic_release_time_slots(state, &mst->mst_mgr, mst_conn->mst_port);
  }
  
@@ -127,20 +196,17 @@ index 88687b97e..fd8fd6fd1 100644
 +	return NULL;
 +}
 +
-+static void msm_dp_mst_remove_payload(struct msm_dp_mst *mst,
-+				      struct drm_dp_mst_topology_state *mst_state,
-+				      struct msm_dp_panel *panel)
++static void msm_dp_mst_collect_slots(struct msm_dp_mst *mst,
++				     struct drm_dp_mst_topology_state *mst_state,
++				     struct msm_dp_mst_slot_info *slots)
 +{
-+	struct msm_dp_panel *dp_panel;
-+	struct drm_dp_mst_atomic_payload *payload;
 +	int i;
 +
-+	msm_dp_display_set_stream_info(mst->msm_dp, panel, 0, 0, 0);
-+
-+	/* Apply the slot shift to the remaining payloads. */
 +	for (i = 0; i < mst->max_streams; i++) {
-+		dp_panel = mst->mst_encoders[i].dp_panel;
-+		if (dp_panel == panel || !dp_panel->connector)
++		struct msm_dp_panel *dp_panel = mst->mst_encoders[i].dp_panel;
++		struct drm_dp_mst_atomic_payload *payload;
++
++		if (!dp_panel->connector)
 +			continue;
 +
 +		payload = drm_atomic_get_mst_payload_state(mst_state,
@@ -148,21 +214,21 @@ index 88687b97e..fd8fd6fd1 100644
 +		if (!payload || payload->vc_start_slot < 0)
 +			continue;
 +
-+		msm_dp_display_set_stream_info(mst->msm_dp, dp_panel,
-+					       payload->vc_start_slot,
-+					       payload->time_slots, payload->pbn);
++		slots[dp_panel->stream_id].start_slot = payload->vc_start_slot;
++		slots[dp_panel->stream_id].tot_slots = payload->time_slots;
++		slots[dp_panel->stream_id].pbn = payload->pbn;
 +	}
 +}
 +
  static int msm_dp_mst_encoder_stream_id(struct msm_dp_mst *mst,
  					struct drm_encoder *enc)
  {
-@@ -145,6 +187,156 @@ static int msm_dp_mst_encoder_stream_id(struct msm_dp_mst *mst,
+@@ -147,6 +186,178 @@ static int msm_dp_mst_encoder_stream_id(struct msm_dp_mst *mst,
  	return -1;
  }
  
-+int msm_dp_mst_stream_enable(struct drm_encoder *encoder,
-+			      struct drm_atomic_commit *state)
++void msm_dp_mst_stream_enable(struct drm_encoder *encoder,
++			       struct drm_atomic_commit *state)
 +{
 +	struct drm_connector *connector =
 +		drm_atomic_get_new_connector_for_encoder(state, encoder);
@@ -175,6 +241,7 @@ index 88687b97e..fd8fd6fd1 100644
 +		drm_atomic_get_new_mst_topology_state(state, &mst->mst_mgr);
 +	struct drm_dp_mst_atomic_payload *payload =
 +		drm_atomic_get_mst_payload_state(mst_state, port);
++	struct msm_dp_mst_slot_info slots[DP_STREAM_MAX] = {};
 +	int rc;
 +
 +	guard(mutex)(&mst->mst_lock);
@@ -186,37 +253,34 @@ index 88687b97e..fd8fd6fd1 100644
 +	if (rc) {
 +		drm_err(dp_display->drm_dev,
 +			"[MST] stream:%u set_mode failed rc=%d\n", panel->stream_id, rc);
-+		return rc;
++		return;
 +	}
 +
 +	rc = msm_dp_display_prepare_link(dp_display);
-+	if (rc) {
++	if (rc)
 +		drm_err(dp_display->drm_dev,
 +			"[MST] stream:%u prepare_link failed rc=%d\n", panel->stream_id, rc);
-+		return rc;
-+	}
 +
 +	drm_dp_mst_update_slots(mst_state, DP_CAP_ANSI_8B10B);
 +
-+	rc = drm_dp_add_payload_part1(&mst->mst_mgr, mst_state, payload);
++	rc |= drm_dp_add_payload_part1(&mst->mst_mgr, mst_state, payload);
 +	if (rc)
-+		return rc;
++		return;
 +
-+	msm_dp_display_set_stream_info(mst->msm_dp, panel,
-+				       payload->vc_start_slot,
-+				       payload->time_slots, payload->pbn);
++	msm_dp_mst_collect_slots(mst, mst_state, slots);
++
 +	drm_dbg_kms(dp_display->drm_dev,
 +		    "[MST] stream:%u timeslots vc_start:%d slots:%d pbn:%d\n",
 +		    panel->stream_id, payload->vc_start_slot,
 +		    payload->time_slots, payload->pbn);
 +
-+	msm_dp_display_enable_helper(dp_display, panel);
++	rc = msm_dp_display_enable_helper(dp_display, panel, slots);
++	if (rc)
++		return;
 +
 +	drm_dp_check_act_status(&mst->mst_mgr);
 +
 +	drm_dp_add_payload_part2(&mst->mst_mgr, payload);
-+
-+	return 0;
 +}
 +
 +void msm_dp_mst_stream_disable(struct drm_encoder *encoder,
@@ -234,6 +298,7 @@ index 88687b97e..fd8fd6fd1 100644
 +		drm_atomic_get_mst_payload_state(old_mst_state, mst_conn->mst_port);
 +	struct drm_dp_mst_atomic_payload *new_payload =
 +		drm_atomic_get_mst_payload_state(new_mst_state, mst_conn->mst_port);
++	struct msm_dp_mst_slot_info slots[DP_STREAM_MAX] = {};
 +
 +	guard(mutex)(&mst->mst_lock);
 +
@@ -241,7 +306,8 @@ index 88687b97e..fd8fd6fd1 100644
 +
 +	drm_dp_remove_payload_part2(&mst->mst_mgr, new_mst_state, old_payload, new_payload);
 +
-+	msm_dp_mst_remove_payload(mst, new_mst_state, panel);
++	msm_dp_mst_collect_slots(mst, new_mst_state, slots);
++
 +	drm_dbg_kms(mst->msm_dp->drm_dev,
 +		    "[MST] stream:%u timeslots vc_start:%d slots:%d pbn:%d\n",
 +		    panel->stream_id, new_payload->vc_start_slot,
@@ -250,9 +316,31 @@ index 88687b97e..fd8fd6fd1 100644
 +	if (!msm_dp_display_is_plugged(mst->msm_dp))
 +		return;
 +
-+	msm_dp_display_disable_helper(mst->msm_dp, panel);
++	msm_dp_display_disable_helper(mst->msm_dp, panel, slots);
 +
 +	drm_dp_check_act_status(&mst->mst_mgr);
++}
++
++static bool msm_dp_mst_link_needed(struct msm_dp_mst *mst,
++				   struct drm_atomic_commit *state)
++{
++	struct drm_connector_state *conn_state;
++	struct drm_crtc_state *crtc_state;
++	struct drm_connector *connector;
++	int i;
++
++	for_each_new_connector_in_state(state, connector, conn_state, i) {
++		if (connector->funcs != &msm_dp_drm_mst_connector_funcs ||
++		    to_dp_mst_connector(connector)->dp_mst != mst ||
++		    !conn_state->crtc)
++			continue;
++
++		crtc_state = drm_atomic_get_new_crtc_state(state, conn_state->crtc);
++		if (crtc_state && crtc_state->active)
++			return true;
++	}
++
++	return false;
 +}
 +
 +void msm_dp_mst_stream_post_disable(struct drm_encoder *encoder,
@@ -267,7 +355,7 @@ index 88687b97e..fd8fd6fd1 100644
 +
 +	msm_dp_display_atomic_post_disable_helper(mst->msm_dp, panel);
 +
-+	if (!mst->msm_dp->mst_active)
++	if (!msm_dp_mst_link_needed(mst, state))
 +		msm_dp_display_unprepare(mst->msm_dp);
 +
 +	panel->connector = NULL;
@@ -287,7 +375,7 @@ index 88687b97e..fd8fd6fd1 100644
 +	if (!conn_state->crtc)
 +		return 0;
 +
-+	if (!drm_atomic_crtc_needs_modeset(crtc_state) || !crtc_state->active)
++	if (!drm_atomic_crtc_needs_modeset(crtc_state) || !crtc_state->enable)
 +		return 0;
 +
 +	bpp = (conn_state->connector->display_info.bpc * 3) ?: 24; /* fallback: assume 8bpc */
@@ -314,7 +402,7 @@ index 88687b97e..fd8fd6fd1 100644
  int msm_dp_mst_attach_encoder(struct msm_dp *dp_display, unsigned int stream_id,
  			      struct drm_encoder *encoder)
  {
-@@ -284,7 +476,8 @@ static const struct drm_dp_mst_topology_cbs msm_dp_mst_drm_cbs = {
+@@ -318,7 +529,8 @@ static const struct drm_dp_mst_topology_cbs msm_dp_mst_drm_cbs = {
  	.add_connector = msm_dp_mst_add_connector,
  };
  
@@ -324,7 +412,7 @@ index 88687b97e..fd8fd6fd1 100644
  {
  	struct drm_device *dev = dp_display->drm_dev;
  	struct msm_dp_mst *mst;
-@@ -296,6 +489,7 @@ int msm_dp_mst_mgr_init(struct msm_dp *dp_display, u32 max_streams, struct drm_d
+@@ -330,6 +542,7 @@ int msm_dp_mst_mgr_init(struct msm_dp *dp_display, u32 max_streams, struct drm_d
  
  	mst->mst_mgr.cbs = &msm_dp_mst_drm_cbs;
  	mst->msm_dp = dp_display;
@@ -332,7 +420,7 @@ index 88687b97e..fd8fd6fd1 100644
  	mst->max_streams = max_streams;
  	mst->dp_aux = drm_aux;
  
-@@ -310,6 +504,7 @@ int msm_dp_mst_mgr_init(struct msm_dp *dp_display, u32 max_streams, struct drm_d
+@@ -344,6 +557,7 @@ int msm_dp_mst_mgr_init(struct msm_dp *dp_display, u32 max_streams, struct drm_d
  		return ret;
  	}
  
@@ -340,7 +428,7 @@ index 88687b97e..fd8fd6fd1 100644
  	dp_display->msm_dp_mst = mst;
  	return 0;
  }
-@@ -322,6 +517,7 @@ void msm_dp_mst_mgr_destroy(struct msm_dp *dp_display)
+@@ -356,6 +570,7 @@ void msm_dp_mst_mgr_destroy(struct msm_dp *dp_display)
  		return;
  
  	drm_dp_mst_topology_mgr_destroy(&mst->mst_mgr);
@@ -349,7 +437,7 @@ index 88687b97e..fd8fd6fd1 100644
  	kfree(mst);
  }
 diff --git a/drivers/gpu/drm/msm/dp/dp_mst_drm.h b/drivers/gpu/drm/msm/dp/dp_mst_drm.h
-index 3cbd2a674..822d34cd6 100644
+index 1a4608e33..3e0386bf0 100644
 --- a/drivers/gpu/drm/msm/dp/dp_mst_drm.h
 +++ b/drivers/gpu/drm/msm/dp/dp_mst_drm.h
 @@ -7,7 +7,8 @@
@@ -363,14 +451,14 @@ index 3cbd2a674..822d34cd6 100644
  int msm_dp_mst_attach_encoder(struct msm_dp *dp_display, unsigned int stream_id,
  			      struct drm_encoder *encoder);
 diff --git a/drivers/gpu/drm/msm/msm_drv.h b/drivers/gpu/drm/msm/msm_drv.h
-index 93bc92cc5..500f13f58 100644
+index 5676e372b..38c80bcc8 100644
 --- a/drivers/gpu/drm/msm/msm_drv.h
 +++ b/drivers/gpu/drm/msm/msm_drv.h
-@@ -373,6 +373,12 @@ int msm_dp_mst_register(struct msm_dp *dp_display);
+@@ -373,6 +373,12 @@ int msm_dp_mst_register(struct msm_dp *dp_display, unsigned int max_streams);
  void msm_dp_mst_unregister(struct msm_dp *dp_display);
  int msm_dp_mst_attach_encoder(struct msm_dp *dp_display, unsigned int stream_id,
  			      struct drm_encoder *encoder);
-+int msm_dp_mst_stream_enable(struct drm_encoder *enc, struct drm_atomic_commit *state);
++void msm_dp_mst_stream_enable(struct drm_encoder *enc, struct drm_atomic_commit *state);
 +void msm_dp_mst_stream_disable(struct drm_encoder *enc, struct drm_atomic_commit *state);
 +void msm_dp_mst_stream_post_disable(struct drm_encoder *enc, struct drm_atomic_commit *state);
 +int msm_dp_mst_stream_atomic_check(struct drm_encoder *enc,
@@ -379,15 +467,13 @@ index 93bc92cc5..500f13f58 100644
  
  #else
  static inline int __init msm_dp_register(void)
-@@ -426,6 +432,22 @@ static inline int msm_dp_mst_attach_encoder(struct msm_dp *dp_display,
+@@ -427,6 +433,20 @@ static inline int msm_dp_mst_attach_encoder(struct msm_dp *dp_display,
  	return -EINVAL;
  }
  
-+static inline int msm_dp_mst_stream_enable(struct drm_encoder *enc,
-+					    struct drm_atomic_commit *state)
-+{
-+	return 0;
-+}
++static inline void msm_dp_mst_stream_enable(struct drm_encoder *enc,
++					     struct drm_atomic_commit *state)
++{}
 +static inline void msm_dp_mst_stream_disable(struct drm_encoder *enc,
 +					     struct drm_atomic_commit *state) {}
 +static inline void msm_dp_mst_stream_post_disable(struct drm_encoder *enc,
@@ -402,6 +488,3 @@ index 93bc92cc5..500f13f58 100644
  #endif
  
  #ifdef CONFIG_DRM_MSM_MDP4
--- 
-2.53.0
-

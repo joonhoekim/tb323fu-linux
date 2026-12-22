@@ -1,6 +1,6 @@
-From f9432db61429de030fd061a783c1616c0680223d Mon Sep 17 00:00:00 2001
+From a4e499217f4260df1b477c855fc12e958e3fcecf Mon Sep 17 00:00:00 2001
 From: Abhinav Kumar <quic_abhinavk@quicinc.com>
-Date: Tue, 29 Sep 2026 12:25:55 +0800
+Date: Tue, 8 Dec 2026 19:05:49 +0800
 Subject: [PATCH] drm/msm/dp: mark the SST bridge disconnected when an
  MST-capable sink is present
 
@@ -10,8 +10,8 @@ the sink. The DPCD capability read at that point already indicates
 that the sink supports MST.
 
 Return connector_status_disconnected from the SST bridge whenever the
-controller supports multi-stream (stream_cnt > 1) and the sink reports
-MST capability, so that connector detection is handled by MST
+MST manager of the controller has more than one stream and the sink
+reports MST capability, so that connector detection is handled by MST
 connectors instead of the SST bridge.
 
 Signed-off-by: Abhinav Kumar <quic_abhinavk@quicinc.com>
@@ -21,21 +21,18 @@ Signed-off-by: Yongxing Mou <yongxing.mou@oss.qualcomm.com>
  1 file changed, 5 insertions(+)
 
 diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
-index 12f9ac6b8..da001ea83 100644
+index db74c29b2..43fa6a08f 100644
 --- a/drivers/gpu/drm/msm/dp/dp_display.c
 +++ b/drivers/gpu/drm/msm/dp/dp_display.c
-@@ -1102,6 +1102,11 @@ enum drm_connector_status msm_dp_bridge_detect(struct drm_bridge *bridge,
+@@ -1100,6 +1100,11 @@ enum drm_connector_status msm_dp_bridge_detect(struct drm_bridge *bridge,
  			status = connector_status_disconnected;
  	}
  
 +	/* Mark SST connector as disconnected in DP boot-up case */
-+	if (msm_dp_ctrl_get_stream_cnt(priv->ctrl) > 1 &&
++	if (msm_dp_mst_get_max_streams(&priv->msm_dp_display) > 1 &&
 +	    drm_dp_read_mst_cap(priv->aux, dpcd) == DRM_DP_MST)
 +		status = connector_status_disconnected;
 +
  end:
  	/*
  	 * If we detected the DPRX, leave the controller on so that it doesn't
--- 
-2.53.0
-

@@ -1,6 +1,6 @@
-From 472edd98d68454e5509feab22d0e2df871993428 Mon Sep 17 00:00:00 2001
+From 854a21296c8bd74779c1100a579431c3b493deda Mon Sep 17 00:00:00 2001
 From: Abhinav Kumar <quic_abhinavk@quicinc.com>
-Date: Tue, 29 Sep 2026 12:25:32 +0800
+Date: Tue, 8 Dec 2026 19:05:26 +0800
 Subject: [PATCH] drm/msm/dp: add support to send ACT packets for MST
 
 Whenever virtual channel slot allocation changes, the DP
@@ -13,24 +13,25 @@ operating in MST mode.
 Add REG_DP_MST_ACT, the ACT trigger register used by this sequence.
 
 Signed-off-by: Abhinav Kumar <quic_abhinavk@quicinc.com>
+Reviewed-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 Signed-off-by: Yongxing Mou <yongxing.mou@oss.qualcomm.com>
 ---
- drivers/gpu/drm/msm/dp/dp_ctrl.c    | 44 ++++++++++++++++++++++++++++-
- drivers/gpu/drm/msm/dp/dp_ctrl.h    |  5 +++-
+ drivers/gpu/drm/msm/dp/dp_ctrl.c    | 50 +++++++++++++++++++++++++++--
+ drivers/gpu/drm/msm/dp/dp_ctrl.h    |  5 ++-
  drivers/gpu/drm/msm/dp/dp_display.c |  3 +-
  drivers/gpu/drm/msm/dp/dp_display.h |  1 +
  drivers/gpu/drm/msm/dp/dp_reg.h     |  1 +
- 5 files changed, 51 insertions(+), 3 deletions(-)
+ 5 files changed, 56 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/dp/dp_ctrl.c b/drivers/gpu/drm/msm/dp/dp_ctrl.c
-index e086ae52c..1f7171099 100644
+index 34dd2b720..06945697b 100644
 --- a/drivers/gpu/drm/msm/dp/dp_ctrl.c
 +++ b/drivers/gpu/drm/msm/dp/dp_ctrl.c
 @@ -143,6 +143,7 @@ struct msm_dp_ctrl_private {
  	bool link_clks_on;
  	bool phy_powered;
  	bool stream_clks_on[DP_STREAM_MAX];
-+	bool mst_active;
++	bool mst_mode;
  };
  
  static inline u32 msm_dp_read_ahb(const struct msm_dp_ctrl_private *ctrl, u32 offset)
@@ -47,12 +48,12 @@ index e086ae52c..1f7171099 100644
 +
 +	ctrl = container_of(msm_dp_ctrl, struct msm_dp_ctrl_private, msm_dp_ctrl);
 +
-+	if (!ctrl->mst_active)
++	if (!ctrl->mst_mode)
 +		return 0;
 +
 +	mode = &panel->msm_dp_mode.drm_mode;
-+	frame_time_ms = DIV_ROUND_UP((u64)mode->htotal * mode->vtotal,
-+				     mode->clock) + 1;
++	frame_time_ms = DIV_ROUND_UP_ULL((u64)mode->htotal * mode->vtotal,
++					 mode->clock) + 1;
 +
 +	msm_dp_write_link(ctrl, REG_DP_MST_ACT, 0x1);
 +	/* make sure ACT signal is performed */
@@ -72,7 +73,7 @@ index e086ae52c..1f7171099 100644
  /*
   * NOTE: resetting DP controller will also clear any pending HPD related interrupts
   */
-@@ -2656,7 +2688,8 @@ int msm_dp_ctrl_prepare_stream_on(struct msm_dp_ctrl *msm_dp_ctrl,
+@@ -2662,7 +2694,8 @@ int msm_dp_ctrl_prepare_stream_on(struct msm_dp_ctrl *msm_dp_ctrl,
  	return ret;
  }
  
@@ -82,40 +83,54 @@ index e086ae52c..1f7171099 100644
  {
  	int ret = 0;
  	bool mainlink_ready = false;
-@@ -2668,6 +2701,8 @@ int msm_dp_ctrl_on_stream(struct msm_dp_ctrl *msm_dp_ctrl, struct msm_dp_panel *
+@@ -2674,6 +2707,8 @@ int msm_dp_ctrl_on_stream(struct msm_dp_ctrl *msm_dp_ctrl, struct msm_dp_panel *
  
  	ctrl = container_of(msm_dp_ctrl, struct msm_dp_ctrl_private, msm_dp_ctrl);
  
-+	ctrl->mst_active = mst_active;
++	ctrl->mst_mode = mst_active;
 +
  	pixel_rate = panel->msm_dp_mode.drm_mode.clock;
  
  	if (msm_dp_ctrl->wide_bus_en || panel->msm_dp_mode.out_fmt_is_yuv_420)
-@@ -2699,6 +2734,10 @@ int msm_dp_ctrl_on_stream(struct msm_dp_ctrl *msm_dp_ctrl, struct msm_dp_panel *
+@@ -2705,15 +2740,23 @@ int msm_dp_ctrl_on_stream(struct msm_dp_ctrl *msm_dp_ctrl, struct msm_dp_panel *
  
  	msm_dp_write_link(ctrl, REG_DP_STATE_CTRL, DP_STATE_CTRL_SEND_VIDEO);
  
 +	ret = msm_dp_ctrl_mst_send_act(msm_dp_ctrl, panel);
 +	if (ret)
-+		return ret;
++		goto err_pclk;
 +
  	ret = msm_dp_ctrl_wait4video_ready(ctrl);
  	if (ret)
- 		return ret;
-@@ -2734,6 +2773,8 @@ void msm_dp_ctrl_off_link(struct msm_dp_ctrl *msm_dp_ctrl,
+-		return ret;
++		goto err_pclk;
+ 
+ 	mainlink_ready = msm_dp_ctrl_mainlink_ready(ctrl);
+ 	drm_dbg_dp(ctrl->drm_dev,
+ 		"mainlink %s\n", mainlink_ready ? "READY" : "NOT READY");
+ 
+ 	return ret;
++
++err_pclk:
++	msm_dp_ctrl_off_pixel_clk(msm_dp_ctrl, panel->stream_id);
++	return ret;
+ }
+ 
+ void msm_dp_ctrl_reinit_phy(struct msm_dp_ctrl *msm_dp_ctrl)
+@@ -2740,6 +2783,8 @@ void msm_dp_ctrl_off_link(struct msm_dp_ctrl *msm_dp_ctrl,
  
  	msm_dp_ctrl_reset(&ctrl->msm_dp_ctrl, panel);
  
-+	ctrl->mst_active = false;
++	ctrl->mst_mode = false;
 +
  	msm_dp_ctrl_link_clk_disable(&ctrl->msm_dp_ctrl);
  
  	msm_dp_ctrl_phy_power_off(ctrl);
-@@ -2913,6 +2954,7 @@ struct msm_dp_ctrl *msm_dp_ctrl_get(struct device *dev, struct msm_dp_link *link
+@@ -2919,6 +2964,7 @@ struct msm_dp_ctrl *msm_dp_ctrl_get(struct device *dev, struct msm_dp_link *link
  	ctrl->link_base = link_base;
  	ctrl->mst2link_base = mst2link_base;
  	ctrl->mst3link_base = mst3link_base;
-+	ctrl->mst_active = false;
++	ctrl->mst_mode = false;
  
  	ret = msm_dp_ctrl_clk_init(&ctrl->msm_dp_ctrl);
  	if (ret) {
@@ -185,6 +200,3 @@ index 265da58e0..9263e61c7 100644
  
  #define MMSS_DP_BIST_ENABLE			(0x00000000)
  #define DP_BIST_ENABLE_DPBIST_EN		(0x00000001)
--- 
-2.53.0
-

@@ -1,6 +1,6 @@
-From 3e58298364faf87902022816d63eb81c373465c8 Mon Sep 17 00:00:00 2001
+From c531bdad4b62c42be16dc3cd2cca6b188bcac9cf Mon Sep 17 00:00:00 2001
 From: Abhinav Kumar <quic_abhinavk@quicinc.com>
-Date: Tue, 29 Sep 2026 12:25:53 +0800
+Date: Tue, 8 Dec 2026 19:05:47 +0800
 Subject: [PATCH] drm/msm/dp: mark the SST bridge disconnected when mst is
  active
 
@@ -17,20 +17,18 @@ Reviewed-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
  1 file changed, 4 insertions(+)
 
 diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
-index 29712e8d5..c2d83f141 100644
+index 42da0f5bc..ebcdc6b3a 100644
 --- a/drivers/gpu/drm/msm/dp/dp_display.c
 +++ b/drivers/gpu/drm/msm/dp/dp_display.c
-@@ -1015,6 +1015,10 @@ enum drm_connector_status msm_dp_bridge_detect(struct drm_bridge *bridge,
+@@ -1009,7 +1009,11 @@ enum drm_connector_status msm_dp_bridge_detect(struct drm_bridge *bridge,
+ 
  	priv = container_of(dp, struct msm_dp_display_private, msm_dp_display);
  
- 	guard(mutex)(&priv->plugged_lock);
-+
 +	if (dp->mst_active)
 +		return status;
++
+ 	guard(mutex)(&priv->plugged_lock);
 +
  	ret = pm_runtime_resume_and_get(&dp->pdev->dev);
  	if (ret) {
  		DRM_ERROR("failed to pm_runtime_resume\n");
--- 
-2.53.0
-

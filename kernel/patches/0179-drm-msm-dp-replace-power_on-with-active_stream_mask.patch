@@ -1,26 +1,33 @@
-From dcabed86e58833da414547717d53553ceca16913 Mon Sep 17 00:00:00 2001
+From e18e4dea9f7c8b87cbc3e0ffb99ce01b543e0c87 Mon Sep 17 00:00:00 2001
 From: Abhinav Kumar <quic_abhinavk@quicinc.com>
-Date: Tue, 29 Sep 2026 12:25:38 +0800
-Subject: [PATCH] drm/msm/dp: replace power_on with active_stream_cnt
+Date: Tue, 8 Dec 2026 19:05:32 +0800
+Subject: [PATCH] drm/msm/dp: replace power_on with active_stream_mask
 
 The power_on boolean cannot represent DP MST, where multiple streams
 share a single link and its associated resources.
 
-Replace power_on with active_stream_cnt and use it to track the lifetime
-of the shared link. Link initialization is performed when enabling the
-first stream, while link teardown is deferred until the last stream is
+Replace power_on with active_stream_mask, a bitmask of the streams that
+have been successfully enabled, and use it to track the lifetime of the
+shared link. Link initialization is performed when enabling the first
+stream, while link teardown is deferred until the last stream is
 disabled.
 
+A per-stream bit rather than a count is needed because two callers ask
+whether one specific stream is up: msm_dp_display_disable() uses it to
+stay idempotent, and msm_dp_display_disable_helper() uses it to tell
+whether that stream ever made it through .atomic_enable().
+
 Signed-off-by: Abhinav Kumar <quic_abhinavk@quicinc.com>
+Reviewed-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 Signed-off-by: Yongxing Mou <yongxing.mou@oss.qualcomm.com>
 ---
  drivers/gpu/drm/msm/dp/dp_audio.c   |  2 +-
- drivers/gpu/drm/msm/dp/dp_display.c | 49 +++++++++++++++--------------
+ drivers/gpu/drm/msm/dp/dp_display.c | 64 +++++++++++++++--------------
  drivers/gpu/drm/msm/dp/dp_display.h |  2 +-
- 3 files changed, 27 insertions(+), 26 deletions(-)
+ 3 files changed, 35 insertions(+), 33 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/dp/dp_audio.c b/drivers/gpu/drm/msm/dp/dp_audio.c
-index df222943a..8118130a3 100644
+index df222943a..05972a302 100644
 --- a/drivers/gpu/drm/msm/dp/dp_audio.c
 +++ b/drivers/gpu/drm/msm/dp/dp_audio.c
 @@ -284,7 +284,7 @@ int msm_dp_audio_prepare(struct drm_bridge *bridge,
@@ -28,12 +35,12 @@ index df222943a..8118130a3 100644
  	 * connected.
  	 */
 -	if (!msm_dp_display->power_on)
-+	if (!msm_dp_display->active_stream_cnt)
++	if (!msm_dp_display->active_stream_mask)
  		goto end;
  
  	audio = msm_dp_audio_get_data(msm_dp_display);
 diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
-index e99d8d20d..4b53eaa54 100644
+index ee1b49013..22ea7676d 100644
 --- a/drivers/gpu/drm/msm/dp/dp_display.c
 +++ b/drivers/gpu/drm/msm/dp/dp_display.c
 @@ -456,7 +456,7 @@ static int msm_dp_hpd_plug_handle(struct msm_dp_display_private *dp)
@@ -41,7 +48,7 @@ index e99d8d20d..4b53eaa54 100644
  	 * atomic_enable to follow: retrain here, once per unplug.
  	 */
 -	if (!ret && dp->link_lost && dp->msm_dp_display.power_on) {
-+	if (!ret && dp->link_lost && dp->msm_dp_display.active_stream_cnt) {
++	if (!ret && dp->link_lost && dp->msm_dp_display.active_stream_mask) {
  		int rc = msm_dp_ctrl_retrain_link(dp->ctrl, dp->panel);
  
  		drm_dbg_dp(dp->drm_dev, "replug while streaming: retrain rc=%d\n", rc);
@@ -50,7 +57,7 @@ index e99d8d20d..4b53eaa54 100644
  		return 0;
  
 -	if (dp->msm_dp_display.power_on)
-+	if (dp->msm_dp_display.active_stream_cnt)
++	if (dp->msm_dp_display.active_stream_mask)
  		dp->link_lost = true;
  
  	/* Don't forget modes for eDP */
@@ -59,7 +66,7 @@ index e99d8d20d..4b53eaa54 100644
  
  	/* triggered by irq_hdp with sink_count = 0 */
 -	if (dp->link->sink_count == 0 || !dp->msm_dp_display.power_on)
-+	if (dp->link->sink_count == 0 || !dp->msm_dp_display.active_stream_cnt)
++	if (dp->link->sink_count == 0 || !dp->msm_dp_display.active_stream_mask)
  		msm_dp_display_host_phy_exit(dp);
  
  	/*
@@ -68,7 +75,7 @@ index e99d8d20d..4b53eaa54 100644
  		return -ENOTCONN;
  
 -	if (!msm_dp_display->power_on) {
-+	if (!msm_dp_display->active_stream_cnt) {
++	if (!msm_dp_display->active_stream_mask) {
  		msm_dp_display_host_phy_init(dp);
  		force_link_train = true;
 -	}
@@ -87,7 +94,12 @@ index e99d8d20d..4b53eaa54 100644
  	}
  
  	return msm_dp_ctrl_prepare_stream_on(dp->ctrl, dp->panel, force_link_train);
-@@ -705,14 +705,10 @@ static int msm_dp_display_enable(struct msm_dp_display_private *dp,
+@@ -702,21 +702,19 @@ static int msm_dp_display_enable(struct msm_dp_display_private *dp,
+ 				 struct msm_dp_panel *msm_dp_panel,
+ 				 const struct msm_dp_mst_slot_info *slots)
+ {
+-	int rc = 0;
++	int rc;
  	struct msm_dp *msm_dp_display = &dp->msm_dp_display;
  
  	drm_dbg_dp(dp->drm_dev, "sink_count=%d\n", dp->link->sink_count);
@@ -96,70 +108,76 @@ index e99d8d20d..4b53eaa54 100644
 -		return 0;
 -	}
  
- 	rc = msm_dp_ctrl_on_stream(dp->ctrl, msm_dp_panel, msm_dp_display->mst_active);
+ 	rc = msm_dp_ctrl_on_stream(dp->ctrl, msm_dp_panel, msm_dp_display->mst_active,
+ 				   slots);
 -	if (!rc)
 -		msm_dp_display->power_on = true;
-+
-+	msm_dp_display->active_stream_cnt++;
++	if (rc)
++		return rc;
  
- 	return rc;
+-	return rc;
++	msm_dp_display->active_stream_mask |= BIT(msm_dp_panel->stream_id);
++
++	return 0;
  }
-@@ -761,7 +757,7 @@ static int msm_dp_display_disable(struct msm_dp_display_private *dp,
+ 
+ static int msm_dp_display_post_enable(struct msm_dp *msm_dp_display)
+@@ -763,10 +761,10 @@ static int msm_dp_display_disable(struct msm_dp_display_private *dp,
  {
  	struct msm_dp *msm_dp_display = &dp->msm_dp_display;
  
 -	if (!msm_dp_display->power_on) {
-+	if (!msm_dp_display->active_stream_cnt) {
- 		msm_dp_display_host_phy_exit(dp);
+-		msm_dp_display_host_phy_exit(dp);
++	if (!(msm_dp_display->active_stream_mask & BIT(msm_dp_panel->stream_id)))
  		return 0;
- 	}
-@@ -770,6 +766,8 @@ static int msm_dp_display_disable(struct msm_dp_display_private *dp,
- 
- 	msm_dp_ctrl_off_pixel_clk(dp->ctrl, msm_dp_panel->stream_id);
- 
-+	msm_dp_display->active_stream_cnt--;
+-	}
 +
- 	drm_dbg_dp(dp->drm_dev, "sink count: %d\n", dp->link->sink_count);
- 	return 0;
- }
-@@ -894,10 +892,10 @@ void msm_dp_snapshot(struct msm_disp_state *disp_state, struct msm_dp *dp)
++	msm_dp_display->active_stream_mask &= ~BIT(msm_dp_panel->stream_id);
+ 
+ 	msm_dp_panel_disable_vsc_sdp(msm_dp_panel);
+ 
+@@ -884,10 +882,10 @@ void msm_dp_snapshot(struct msm_disp_state *disp_state, struct msm_dp *dp)
  	 * if we are reading registers we need the link clocks to be on
  	 * however till DP cable is connected this will not happen as we
  	 * do not know the resolution to power up with. Hence check the
 -	 * power_on status before dumping DP registers to avoid crash due
-+	 * active_stream_cnt status before dumping DP registers to avoid crash due
++	 * active stream state before dumping DP registers to avoid crash due
  	 * to unclocked access
  	 */
 -	if (!dp->power_on)
-+	if (!dp->active_stream_cnt)
++	if (!dp->active_stream_mask)
  		return;
  
  	msm_disp_snapshot_add_block(disp_state, msm_dp_display->ahb_len,
-@@ -1566,16 +1564,16 @@ void msm_dp_display_atomic_disable(struct msm_dp *dp)
+@@ -1556,16 +1554,17 @@ void msm_dp_display_atomic_disable(struct msm_dp *dp)
  
  	/*
  	 * If .atomic_enable() bailed out - link training failure is the common
 -	 * case - the mainlink was never brought up and ->power_on stayed false.
-+	 * case - the mainlink was never brought up and ->active_stream_cnt stayed 0.
- 	 * Driving the PUSH_IDLE pattern into a controller that was never
- 	 * enabled times out, and .atomic_post_disable() then drops the
- 	 * controller's runtime-PM reference without tearing the PHY back down,
+-	 * Driving the PUSH_IDLE pattern into a controller that was never
+-	 * enabled times out, and .atomic_post_disable() then drops the
+-	 * controller's runtime-PM reference without tearing the PHY back down,
 -	 * because msm_dp_display_disable() returns early on !power_on.  On
-+	 * because msm_dp_display_disable() returns early on !active_stream_cnt.  On
++	 * case - the mainlink was never brought up and the stream was never
++	 * marked active in ->active_stream_mask.  Driving the PUSH_IDLE pattern
++	 * into a controller that was never enabled times out, and
++	 * .atomic_post_disable() then drops the controller's runtime-PM
++	 * reference without tearing the PHY back down, because
++	 * msm_dp_display_disable() returns early for an inactive stream.  On
  	 * glymur (Snapdragon X2 Elite) that combination is answered by a
  	 * TrustZone-level SOCCP/ADSP force-stop and a silent SoC reset.
  	 * There is nothing to push idle, so leave it alone.
  	 */
 -	if (!dp->power_on)
-+	if (!dp->active_stream_cnt)
++	if (!dp->active_stream_mask)
  		return;
  
  	msm_dp_ctrl_push_vcpf(msm_dp_display->ctrl, msm_dp_display->panel);
-@@ -1587,6 +1585,11 @@ static void msm_dp_display_unprepare(struct msm_dp_display_private *dp)
+@@ -1577,6 +1576,11 @@ static void msm_dp_display_unprepare(struct msm_dp_display_private *dp)
  {
  	struct msm_dp *msm_dp_display = &dp->msm_dp_display;
  
-+	if (msm_dp_display->active_stream_cnt) {
++	if (msm_dp_display->active_stream_mask) {
 +		drm_dbg_dp(dp->drm_dev, "stream still active, return\n");
 +		return;
 +	}
@@ -167,7 +185,7 @@ index e99d8d20d..4b53eaa54 100644
  	/* dongle is still connected but sinks are disconnected */
  	if (dp->link->sink_count == 0)
  		msm_dp_link_psm_config(dp->link, &dp->panel->link_info, true);
-@@ -1599,8 +1602,6 @@ static void msm_dp_display_unprepare(struct msm_dp_display_private *dp)
+@@ -1589,8 +1593,6 @@ static void msm_dp_display_unprepare(struct msm_dp_display_private *dp)
  	else
  		msm_dp_display_host_phy_exit(dp);
  
@@ -177,7 +195,7 @@ index e99d8d20d..4b53eaa54 100644
  
  	drm_dbg_dp(dp->drm_dev, "type=%d Done\n", msm_dp_display->connector_type);
 diff --git a/drivers/gpu/drm/msm/dp/dp_display.h b/drivers/gpu/drm/msm/dp/dp_display.h
-index 317c19b80..7bd510cec 100644
+index 472429d09..b163954de 100644
 --- a/drivers/gpu/drm/msm/dp/dp_display.h
 +++ b/drivers/gpu/drm/msm/dp/dp_display.h
 @@ -18,7 +18,7 @@ struct msm_dp {
@@ -185,10 +203,7 @@ index 317c19b80..7bd510cec 100644
  	struct drm_bridge *bridge;
  	bool audio_enabled;
 -	bool power_on;
-+	u32 active_stream_cnt;
++	u32 active_stream_mask;
  	bool mst_active;
  	unsigned int connector_type;
  	bool is_edp;
--- 
-2.53.0
-

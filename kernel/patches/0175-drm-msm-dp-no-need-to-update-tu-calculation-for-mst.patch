@@ -1,6 +1,6 @@
-From c9ed1212120c3826e8b86eb0945558fb15327793 Mon Sep 17 00:00:00 2001
+From 4f9ed8accd212f1908178f796687eab6bb65dddd Mon Sep 17 00:00:00 2001
 From: Abhinav Kumar <quic_abhinavk@quicinc.com>
-Date: Tue, 29 Sep 2026 12:25:34 +0800
+Date: Tue, 8 Dec 2026 19:05:28 +0800
 Subject: [PATCH] drm/msm/dp: no need to update tu calculation for mst
 
 DP stream is transmitted in transfer units only for SST
@@ -15,19 +15,16 @@ Reviewed-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/gpu/drm/msm/dp/dp_ctrl.c b/drivers/gpu/drm/msm/dp/dp_ctrl.c
-index 45007f254..d0c237a42 100644
+index f6f62c38d..76d3dc22c 100644
 --- a/drivers/gpu/drm/msm/dp/dp_ctrl.c
 +++ b/drivers/gpu/drm/msm/dp/dp_ctrl.c
-@@ -2745,7 +2745,8 @@ int msm_dp_ctrl_on_stream(struct msm_dp_ctrl *msm_dp_ctrl, struct msm_dp_panel *
+@@ -2752,7 +2752,8 @@ int msm_dp_ctrl_on_stream(struct msm_dp_ctrl *msm_dp_ctrl, struct msm_dp_panel *
  
  	msm_dp_panel_clear_dsc_dto(panel);
  
 -	msm_dp_ctrl_setup_tr_unit(ctrl, panel);
-+	if (!ctrl->mst_active)
++	if (!ctrl->mst_mode)
 +		msm_dp_ctrl_setup_tr_unit(ctrl, panel);
  
  	msm_dp_write_link(ctrl, REG_DP_STATE_CTRL, DP_STATE_CTRL_SEND_VIDEO);
  
--- 
-2.53.0
-

@@ -1,45 +1,68 @@
-From e154c47b6e35a3dabb1c46c1b58ed5d77155bfc8 Mon Sep 17 00:00:00 2001
+From c216f97b3cc8f8c60d3b1d1caface49f6f10446c Mon Sep 17 00:00:00 2001
 From: Joonhoe Kim <26rote@gmail.com>
-Date: Sat, 7 Nov 2026 17:29:04 +0900
+Date: Tue, 8 Dec 2026 19:05:54 +0800
 Subject: [PATCH] drm/msm/dp: suspend and resume the MST topology across system
  sleep
 
-With MST active the link stays up after the last stream is disabled.
-System suspend then powered the controller down under it, link_ready
-stayed set, and on resume the stream enable skipped link training and
-wrote the payload table over a dead link: AUX retried until the
-hardware watchdog fired. Take the link down and suspend the topology
-manager before the controller goes down; on resume bring the PHY and
-AUX back and resume the topology, dropping MST if the sink is gone.
+The MST topology manager is not suspended or resumed across system
+sleep. Its work keeps running while the controller is powered down, and
+on resume the streams are restored on a topology that may no longer
+match the hardware, e.g. if the branch device lost power or was
+unplugged during suspend.
+
+Suspend the topology manager in the DP system suspend path and resume
+it before the display state is restored. All streams have already been
+disabled by the DRM device's .prepare at that point.
+
+While MST is active the PHY is kept initialized so that AUX can read
+sideband messages. Release it while the topology manager is suspended
+and initialize it again before the manager is resumed.
+
+If the topology cannot be resumed, handle it as an unplug and send a
+hotplug event.
 
 Signed-off-by: Joonhoe Kim <26rote@gmail.com>
+Signed-off-by: Yongxing Mou <yongxing.mou@oss.qualcomm.com>
 ---
- drivers/gpu/drm/msm/dp/dp_display.c | 46 +++++++++++++++++++++++++++--
- drivers/gpu/drm/msm/dp/dp_mst_drm.c | 14 +++++++++
- drivers/gpu/drm/msm/dp/dp_mst_drm.h |  2 ++
- 3 files changed, 60 insertions(+), 2 deletions(-)
+ drivers/gpu/drm/msm/dp/dp_display.c | 59 ++++++++++++++++++++++++++++-
+ drivers/gpu/drm/msm/dp/dp_mst_drm.c | 14 +++++++
+ drivers/gpu/drm/msm/dp/dp_mst_drm.h |  2 +
+ 3 files changed, 73 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
-index e0915efec..53be2d929 100644
+index d01d5eb31..0cf2ad97e 100644
 --- a/drivers/gpu/drm/msm/dp/dp_display.c
 +++ b/drivers/gpu/drm/msm/dp/dp_display.c
-@@ -1552,10 +1552,52 @@ static int msm_dp_pm_runtime_resume(struct device *dev)
+@@ -763,6 +763,9 @@ int msm_dp_display_prepare_link(struct msm_dp *msm_dp_display)
+ 	if (msm_dp_display->is_edp)
+ 		msm_dp_hpd_plug_handle(dp);
+ 
++	if (!msm_dp_display_is_plugged(msm_dp_display))
++		return -ENOTCONN;
++
+ 	/* Serialized by modeset lock or mst_lock. */
+ 	if (msm_dp_display->link_ready)
+ 		return 0;
+@@ -1550,10 +1553,62 @@ static int msm_dp_pm_runtime_resume(struct device *dev)
  	return 0;
  }
  
-+/*
-+ * With MST active the link stays up after the last stream is disabled, but
-+ * system suspend powers the controller down: take the link down with it and
-+ * restore the topology before the streams come back.
-+ */
 +static int msm_dp_pm_suspend(struct device *dev)
 +{
 +	struct msm_dp_display_private *dp = dev_get_dp_display_private(dev);
 +	struct msm_dp *msm_dp_display = &dp->msm_dp_display;
++	bool mst_active;
 +
-+	if (msm_dp_display->mst_active) {
++	scoped_guard(mutex, &dp->plugged_lock)
++		mst_active = msm_dp_display->mst_active;
++
++	if (mst_active) {
 +		msm_dp_mst_suspend(msm_dp_display);
-+		msm_dp_display_unprepare(msm_dp_display);
++
++		scoped_guard(mutex, &dp->plugged_lock) {
++			if (!drm_WARN_ON(dp->drm_dev, msm_dp_display->link_ready))
++				msm_dp_display_host_phy_exit(dp);
++		}
 +	}
 +
 +	return pm_runtime_force_suspend(dev);
@@ -49,23 +72,30 @@ index e0915efec..53be2d929 100644
 +{
 +	struct msm_dp_display_private *dp = dev_get_dp_display_private(dev);
 +	struct msm_dp *msm_dp_display = &dp->msm_dp_display;
++	bool mst_active;
 +	int ret;
 +
 +	ret = pm_runtime_force_resume(dev);
-+	if (ret || !msm_dp_display->mst_active)
++	if (ret)
 +		return ret;
 +
 +	scoped_guard(mutex, &dp->plugged_lock) {
-+		msm_dp_display_host_phy_init(dp);
-+		msm_dp_aux_enable_xfers(dp->aux, true);
++		mst_active = msm_dp_display->mst_active;
++		if (mst_active)
++			msm_dp_display_host_phy_init(dp);
 +	}
 +
-+	if (msm_dp_mst_resume(msm_dp_display) < 0) {
-+		drm_dbg_dp(dp->drm_dev, "MST topology gone after resume\n");
-+		msm_dp_display->mst_active = false;
-+		msm_dp_mst_display_set_mgr_state(msm_dp_display, false);
-+		drm_kms_helper_hotplug_event(dp->drm_dev);
-+	}
++	if (!mst_active || msm_dp_mst_resume(msm_dp_display) >= 0)
++		return 0;
++
++	drm_dbg_dp(dp->drm_dev, "Failed to resume MST topology\n");
++
++	msm_dp_hpd_unplug_handle(dp);
++
++	scoped_guard(mutex, &dp->plugged_lock)
++		msm_dp_display_host_phy_exit(dp);
++
++	drm_kms_helper_hotplug_event(dp->drm_dev);
 +
 +	return 0;
 +}
@@ -79,10 +109,10 @@ index e0915efec..53be2d929 100644
  
  static struct platform_driver msm_dp_display_driver = {
 diff --git a/drivers/gpu/drm/msm/dp/dp_mst_drm.c b/drivers/gpu/drm/msm/dp/dp_mst_drm.c
-index 35193cf45..276b35265 100644
+index a551602a8..99516ae6e 100644
 --- a/drivers/gpu/drm/msm/dp/dp_mst_drm.c
 +++ b/drivers/gpu/drm/msm/dp/dp_mst_drm.c
-@@ -361,6 +361,20 @@ int msm_dp_mst_attach_encoder(struct msm_dp *dp_display, unsigned int stream_id,
+@@ -478,6 +478,20 @@ int msm_dp_mst_attach_encoder(struct msm_dp *dp_display, unsigned int stream_id,
  	return 0;
  }
  
@@ -104,7 +134,7 @@ index 35193cf45..276b35265 100644
  {
  	struct msm_dp_mst *mst = dp_display->msm_dp_mst;
 diff --git a/drivers/gpu/drm/msm/dp/dp_mst_drm.h b/drivers/gpu/drm/msm/dp/dp_mst_drm.h
-index 84de7ca0c..61d6b9374 100644
+index 4f2848c34..4e8c2443f 100644
 --- a/drivers/gpu/drm/msm/dp/dp_mst_drm.h
 +++ b/drivers/gpu/drm/msm/dp/dp_mst_drm.h
 @@ -13,6 +13,8 @@ void msm_dp_mst_mgr_destroy(struct msm_dp *dp_display);
@@ -114,8 +144,5 @@ index 84de7ca0c..61d6b9374 100644
 +void msm_dp_mst_suspend(struct msm_dp *dp_display);
 +int msm_dp_mst_resume(struct msm_dp *dp_display);
  void msm_dp_mst_display_hpd_irq(struct msm_dp *dp_display);
+ unsigned int msm_dp_mst_get_max_streams(struct msm_dp *dp_display);
  
- #endif /* _DP_MST_DRM_H_ */
--- 
-2.53.0
-

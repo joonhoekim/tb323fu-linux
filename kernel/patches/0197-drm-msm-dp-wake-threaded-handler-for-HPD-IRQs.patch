@@ -1,6 +1,6 @@
-From 1318f1c991e67e7b6e750f222f6072c4e64520c7 Mon Sep 17 00:00:00 2001
+From 0cd6736cb50cc3ef47ebfb12803e0a44d1a1b508 Mon Sep 17 00:00:00 2001
 From: Yongxing Mou <yongxing.mou@oss.qualcomm.com>
-Date: Tue, 29 Sep 2026 12:25:57 +0800
+Date: Tue, 8 Dec 2026 19:05:50 +0800
 Subject: [PATCH] drm/msm/dp: wake threaded handler for HPD IRQs
 
 The primary IRQ handler latches HPD status for the threaded handler
@@ -32,10 +32,10 @@ Signed-off-by: Yongxing Mou <yongxing.mou@oss.qualcomm.com>
  2 files changed, 7 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/dp/dp_ctrl.c b/drivers/gpu/drm/msm/dp/dp_ctrl.c
-index 086119741..e6f64f389 100644
+index 195c0ef6c..dcb3bbd07 100644
 --- a/drivers/gpu/drm/msm/dp/dp_ctrl.c
 +++ b/drivers/gpu/drm/msm/dp/dp_ctrl.c
-@@ -3091,6 +3091,9 @@ irqreturn_t msm_dp_ctrl_isr(struct msm_dp_ctrl *msm_dp_ctrl,
+@@ -3058,6 +3058,9 @@ irqreturn_t msm_dp_ctrl_isr(struct msm_dp_ctrl *msm_dp_ctrl,
  	}
  
  	isr = msm_dp_ctrl_get_interrupt(ctrl);
@@ -46,10 +46,10 @@ index 086119741..e6f64f389 100644
  	if (isr & DP_CTRL_INTR_READY_FOR_VIDEO) {
  		drm_dbg_dp(ctrl->drm_dev, "dp_video_ready\n");
 diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
-index 5cec25638..29febb375 100644
+index 43fa6a08f..f163a896c 100644
 --- a/drivers/gpu/drm/msm/dp/dp_display.c
 +++ b/drivers/gpu/drm/msm/dp/dp_display.c
-@@ -1141,23 +1141,24 @@ static irqreturn_t msm_dp_display_irq_handler(int irq, void *dev_id)
+@@ -1135,23 +1135,24 @@ static irqreturn_t msm_dp_display_irq_handler(int irq, void *dev_id)
  	u32 hpd_isr_status;
  	unsigned long flags;
  	irqreturn_t ret = IRQ_HANDLED;
@@ -77,6 +77,3 @@ index 5cec25638..29febb375 100644
  }
  
  static irqreturn_t msm_dp_display_irq_thread(int irq, void *dev_id)
--- 
-2.53.0
-
