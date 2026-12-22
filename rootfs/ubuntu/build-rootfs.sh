@@ -20,7 +20,7 @@
 #                                   (lib/modules/<release>): copy it in, for a root that
 #                                   opts out ("own" in /etc/tb323fu/modules)
 #   FIRMWARE_FROM=/lib/firmware     copy qcom/ ath12k/ qca/ novatek/ (and aw882xx_acf.bin) from here
-#   DEBS_FROM=DIR                   install the tb323fu-*.deb packages found here
+#   DEBS_FROM=DIR                   install tb323fu-*.deb except optional tb323fu-libcamera
 #   CONFIG_FROM=/etc/tb323fu        copy bt-address, android-boot.sha256, audio.conf,
 #                                   emergency-key.conf when present (device-specific,
 #                                   never put them in git)
@@ -182,14 +182,29 @@ for f in bt-address android-boot.sha256 audio.conf emergency-key.conf; do
 	[ -e "$CONFIG_FROM/$f" ] && [ ! -e "$T/etc/tb323fu/$f" ] && cp -a "$CONFIG_FROM/$f" "$T/etc/tb323fu/$f"
 done
 chown -R 0:0 "$T/usr/lib/firmware" "$T/etc/tb323fu"   # copies from a user's PC keep its uid
-if [ -n "${DEBS_FROM:-}" ] && ls "$DEBS_FROM"/tb323fu-*.deb >/dev/null 2>&1; then
+install_debs() (
+	# A manual download or an older installer cache can contain both builds of
+	# tb323fu-libcamera. Keep the distribution's plugin unless opted in after
+	# installation (Debian 13 also needs PipeWire from trixie-backports).
+	stage=$(mktemp -d "$T/tmp/tb323fu-debs.XXXXXX")
+	trap 'rm -rf "$stage"' EXIT
+	chmod 755 "$stage"
+	for deb in "$DEBS_FROM"/tb323fu-*.deb; do
+		[ -f "$deb" ] || continue
+		name=${deb##*/}
+		case $name in
+		tb323fu-libcamera_*.deb) continue ;;
+		tb323fu-helper-gnome_*.deb|tb323fu-settings_*.deb) [ "$DESKTOP" = gnome ] || continue ;;
+		esac
+		cp "$deb" "$stage/"
+		set -- "$@" "/tmp/${stage##*/}/$name"
+	done
+	[ "$#" -gt 0 ] || return 0
 	say "tb323fu packages"
-	mkdir -p "$T/tmp/tb323fu-debs"; cp "$DEBS_FROM"/tb323fu-*.deb "$T/tmp/tb323fu-debs/"
-	[ "$DESKTOP" = gnome ] || rm -f "$T"/tmp/tb323fu-debs/tb323fu-helper-gnome_*.deb "$T"/tmp/tb323fu-debs/tb323fu-settings_*.deb
 	# keep the device settings copied above over the packages' default conffiles
-	ch sh -c 'apt-get -y -q -o Dpkg::Options::=--force-confold install /tmp/tb323fu-debs/*.deb'
-	rm -rf "$T/tmp/tb323fu-debs"
-fi
+	ch apt-get -y -q -o Dpkg::Options::=--force-confold install "$@"
+)
+if [ -n "${DEBS_FROM:-}" ]; then install_debs; fi
 
 # 6. system configuration
 echo "$HOSTNAME_NEW" > "$T/etc/hostname"

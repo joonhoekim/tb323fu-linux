@@ -71,7 +71,7 @@ What the module gets:
 | `$2` | the user name; give it a password with `distro_set_password`, which runs after the build |
 | `$FW` | the firmware copied from Android, laid out as `lib/firmware` (with the audio topology added) |
 | `$WORK/config/android-boot.sha256` | the hash of Android's boot image in `boot_b`, for the way back |
-| `$WORK/debs/` | the `tb323fu-*.deb` files of the helper release (platform files, helper, app, extension) |
+| `$WORK/debs/` | the helper release's platform, helper, app and extension debs. Downloads skip the optional `tb323fu-libcamera_*.deb` files. Older caches may contain both builds. |
 | `$ROOT_PARTLABEL`, `$DESKTOP`, `$DEV_ACCESS` | the partition's GPT name (for `/etc/fstab`), `gnome` or `none`, developer access |
 | `$repo`, `$WORK`, `$DRY` | the repository, the work directory, 1 under `--dry-run` |
 

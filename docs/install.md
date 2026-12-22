@@ -64,7 +64,7 @@ Each step explains itself first. Steps that write to the tablet make you **type 
 | `tablet` | checks the tablet: TB323FU, slot `_a`, root for Shell, the microSD card, battery | answer the prompts on the tablet; confirm you have your EDL dump | 1 min |
 | `firmware` | copies the firmware Linux needs from Android's `/vendor` to the PC (nothing on the tablet changes) | — | 1 min |
 | `wayback` | makes sure `boot_b` holds your Android boot image (the way back), installs the **Switch to Linux** KernelSU module, saves the hash and your stock boot image | type `WRITE BOOT_B` only if `boot_b` needs the copy | 1 min |
-| `download` | the newest kernel release and the Ubuntu packages for the tablet from GitHub Releases, checked against `SHA256SUMS` | browser download only without a GitHub login | 1–3 min |
+| `download` | the newest kernel and platform packages from GitHub Releases, checked against `SHA256SUMS`. The [experimental camera package](install-manual.md#optional-camera-package) is a separate install. | browser download if the API fails | 1–3 min |
 | `bootimg` | packs the release kernel into **your own** stock boot image ([why](install-manual.md#why-there-is-no-ready-made-bootimg)) | — | seconds |
 | `sdcard` | builds a partition table on the PC and writes it to the card from Android: one partition `baldur-root-sd` (64 GB on a large card, else the whole card) | pick the size; type `ERASE` | 1 min |
 | `rootfs` | builds Ubuntu 26.04 with GNOME into an image file on the PC (arm64 through qemu), then shrinks and packs it | your user name for the tablet; a password for it (needed for `sudo`, asked after the build) | **20–60 min** |

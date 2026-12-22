@@ -5,9 +5,10 @@ under PipeWire, beside the distribution's own libcamera. NixOS does not need it 
 No other package pulls it in.
 
 The packages for Ubuntu 26.04 and Debian 13 are files of the
-[Open Device Helper releases](https://github.com/joonhoekim/tb323fu-linux/releases) from 0.4.12 on. Install the one for your
-system with `sudo apt install ./tb323fu-libcamera_*.deb` (Debian 13: enable trixie-backports and add
-`-t trixie-backports`), then log in again.
+[Open Device Helper releases](https://github.com/joonhoekim/tb323fu-linux/releases) from 0.4.12 on. The guided
+installer leaves this package out. Follow the [manual installation steps](../../docs/install-manual.md#optional-camera-package)
+with just the `ubuntu26.04` file on Ubuntu or the `deb13` file on Debian. Debian 13 needs PipeWire 1.6 from
+`trixie-backports`. Both files provide the same package, so give apt the exact filename and log in again afterwards.
 
 To build it, on an arm64 machine or container of the target release, as root, from the repository root:
 

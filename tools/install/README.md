@@ -35,6 +35,14 @@ next run, a named step always runs. Options are environment variables, listed by
 `ROOT_PARTLABEL`, `ROOT_SIZE`, `TARGET`, `DEV_USER`, `DESKTOP`, `DISTRO`, `DEV_ACCESS`, `STOCK_BOOT`, `KERNEL_TAG`, `HELPER_TAG`,
 `GITHUB_TOKEN`, `ADB`, `ANDROID_SERIAL`).
 
+The API and browser paths skip the experimental `tb323fu-libcamera_*.deb` files. The original `SHA256SUMS`
+stays intact and every selected package must pass verification. Ubuntu and Debian also skip those files in
+an old `$WORK/debs` cache. Both use the distribution's camera stack by default. For Ubuntu 26.04 and Debian 13
+see [installing the optional camera package](../../docs/install-manual.md#optional-camera-package).
+
+Run the offline download and builder tests from the repository root with
+`python3 -B -m unittest discover -s tools/tests -p test_install_debs.py`.
+
 ## Without questions
 
 ```sh

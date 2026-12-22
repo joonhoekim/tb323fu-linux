@@ -633,7 +633,23 @@ check_sums() {
 	done
 }
 kernel_files() { local i; i=$(cd "$WORK/kernel" 2>/dev/null && ls Image-tb323fu-t* 2>/dev/null | grep -v '\.gz$' | sort -V | tail -1); [ -n "$i" ] && echo "$i"; }
-deb_files() { [ -f "$WORK/debs/SHA256SUMS" ] && awk '{sub(/^\*/, "", $2); print $2}' "$WORK/debs/SHA256SUMS" | grep '^tb323fu-.*\.deb$'; }
+# Keep API downloads, browser imports and checksum checks on the same set.
+# The experimental PipeWire plugins are separate, distribution-specific installs.
+deb_wanted() {
+	case $1 in
+	tb323fu-libcamera_*.deb) return 1 ;;
+	tb323fu-*.deb) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+deb_files() {
+	local name
+	[ -f "$WORK/debs/SHA256SUMS" ] || return 1
+	awk '{sub(/^\*/, "", $2); print $2}' "$WORK/debs/SHA256SUMS" |
+		while read -r name; do
+			if deb_wanted "$name"; then echo "$name"; fi
+		done
+}
 # more files of the kernel release that the distribution module asks for (DISTRO_KERNEL_ASSETS, glob patterns)
 kernel_extra_wanted() { local p; for p in ${DISTRO_KERNEL_ASSETS:-}; do case $1 in $p) return 0 ;; esac; done; return 1; }
 kernel_extra_files() {
@@ -657,7 +673,7 @@ fetch_api() {
 	if [ $DRY = 1 ]; then
 		say "  [dry-run] curl https://api.github.com/repos/$REPO_SLUG/releases (with your GitHub login if there is one)"
 		say "  [dry-run] download Image-tb323fu-tNN + SHA256SUMS of the newest kernel-t* into $WORK/kernel"
-		say "  [dry-run] download tb323fu-*.deb + SHA256SUMS of the newest helper-v* into $WORK/debs"
+		say "  [dry-run] download tb323fu-*.deb (except tb323fu-libcamera) + SHA256SUMS of the newest helper-v* into $WORK/debs"
 		return 0
 	fi
 	gh_api "$auth" -o "$json" "https://api.github.com/repos/$REPO_SLUG/releases?per_page=50" || return 1
@@ -672,7 +688,8 @@ fetch_api() {
 			name=${line%%$'\t'*}; url=${line#*$'\t'}
 			case $kind:$name in
 			kernel:SHA256SUMS|kernel:Image-tb323fu-t*[0-9]) want=1 ;;
-			helper:SHA256SUMS|helper:tb323fu-*.deb) want=1 ;;
+			helper:SHA256SUMS) want=1 ;;
+			helper:*) want=0; deb_wanted "$name" && want=1 ;;
 			kernel:*) want=0; kernel_extra_wanted "$name" && want=1 ;;
 			*) want=0 ;;
 			esac
@@ -693,7 +710,7 @@ Download these files in your browser:
   https://github.com/$REPO_SLUG/releases
   - from the newest "kernel-t.." release: Image-tb323fu-tNN (not the .gz) and SHA256SUMS${DISTRO_KERNEL_ASSETS:+
     and, for $DISTRO_TITLE: $DISTRO_KERNEL_ASSETS}
-  - from the newest "helper-v.." release: every tb323fu-*.deb and its SHA256SUMS
+  - from the newest "helper-v.." release: SHA256SUMS and every tb323fu-*.deb except tb323fu-libcamera_*.deb
     (the browser may call the second one "SHA256SUMS (1)"; that is fine)
 They are looked for in $dl.
 EOF

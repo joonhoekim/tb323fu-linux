@@ -291,10 +291,15 @@ sudo env ROOT_PARTLABEL=tb323fu-ubuntu \
 sudo umount /mnt/t
 ```
 
-- **Platform packages (Ubuntu):** download the `tb323fu-*.deb` files and `SHA256SUMS` of the newest `helper-v…`
-  [release](https://github.com/joonhoekim/tb323fu-linux/releases) into `debs/`, check them
-  (`cd debs && sha256sum -c SHA256SUMS`) and pass the directory as `DEBS_FROM=`.
-  [`packaging/debian/build-debs.sh`](../packaging/) builds the same packages on an arm64 machine. Without them the
+- **Platform packages (Ubuntu and Debian):** use an empty `debs/` directory. From one `helper-v…`
+  [release](https://github.com/joonhoekim/tb323fu-linux/releases) download `SHA256SUMS` and the debs for
+  `tb323fu-platform`, `tb323fu-helper`, `tb323fu-settings` and `tb323fu-helper-gnome`. Run
+  `(cd debs && sha256sum --ignore-missing -c SHA256SUMS)` and check that **each downloaded deb** says `OK`.
+  The manifest also lists files you did not download. Pass the directory as `DEBS_FROM=`. For Debian 13 use
+  [`rootfs/debian/build-rootfs.sh`](../rootfs/debian/build-rootfs.sh) and your Debian partition label.
+  Both builders skip the settings app and extension without GNOME and ignore any
+  [optional camera packages](#optional-camera-package) in the directory.
+  [`packaging/debian/build-debs.sh`](../packaging/debian/build-debs.sh) builds the same four packages on an arm64 machine. Without them the
   root boots, but audio routing, sensors, the emergency key and the helper are missing.
 - Other builders list their options at the top (Arch: `DEBS_FROM` unpacked or `PKGS_FROM`; Fedora and SteamOS handle
   the platform files themselves; NixOS uses `flake.nix`).
@@ -319,6 +324,34 @@ adb shell su -c 'zcat /sdcard/root.img.gz | dd of=/dev/block/mmcblk1p1 bs=419430
 
 Then grow the filesystem to the partition once Linux runs (`resize2fs /dev/mmcblk0p1`).
 </details>
+
+### Optional camera package
+
+The guided install and both builders keep the distribution's libcamera. No platform package requires
+`tb323fu-libcamera`. Releases before `helper-v0.4.12` work without it. To try the experimental PipeWire plugin
+after booting Linux, download **only the file for your system** and verify it against the same release's
+`SHA256SUMS` as above. Both files provide the same arm64 package. When given both files, apt selected
+the Ubuntu build even on Debian 13 with backports enabled.
+
+These commands use the [0.4.12 release filenames](https://github.com/joonhoekim/tb323fu-linux/releases/tag/helper-v0.4.12).
+Locally built debs and their internal versions use `-1~` where these filenames use `-1.`.
+Check `dpkg-deb -f ./FILE.deb Package Version Architecture Depends` before installing. The plugin needs
+`libspa-0.2-modules` from the PipeWire 1.6 series. The 0.4.12 builds require at least 1.6.2 on Ubuntu
+and 1.6.9 on Debian, both below `1.7~`.
+
+- **Ubuntu 26.04 (resolute)** uses the Ubuntu archive.
+  ```sh
+  sudo apt install ./tb323fu-libcamera_0.8.0+tb323fu.0.4.12-1.ubuntu26.04_arm64.deb
+  ```
+- **Debian 13 (trixie)** needs PipeWire 1.6 from `trixie-backports`. The builder leaves backports disabled.
+  If you want to use it, enable that suite and run `sudo apt update` first.
+  ```sh
+  sudo apt -t trixie-backports install ./tb323fu-libcamera_0.8.0+tb323fu.0.4.12-1.deb13_arm64.deb
+  ```
+
+Log out and back in, then run `tb323fu-ctl camera` to check for `patched`. To switch back, run
+`sudo apt remove tb323fu-libcamera` and log in again. See the [package notes](../packaging/libcamera/README.md)
+for the effect on PipeWire upgrades and applications that use libcamera directly.
 
 ## 6. Write `boot_a` and boot Linux
 
