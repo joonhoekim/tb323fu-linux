@@ -22,7 +22,7 @@ column names the source; see that tree's history for the individual authors.
 0208 is held for pull request #58. Numbers 0038, 0062 and 0223 are free (replaced by 0217-0222, by 0231-0235 and by 0224-0226). Numbers 0067-0071, 0135, 0136, 0140 and 0149 are free (0135, 0136 and 0149 were the earlier versions of 0212 and 0213): those patches are in v7.3 and were dropped when the base moved from v7.3-rc4 to v7.3.
 
 `sha256` is the first 16 hex digits of the SHA-256 of the patch file as stored here.
-0111-0114, 0116-0119, 0128-0139, 0141-0154, 0156, 0201, 0210, 0212-0215, 0227, 0228, 0230, 0236, 0238, 0239, 0245, 0247, 0249, 0250 are this project's own patches, signed off by the author (`Signed-off-by: Joonhoe Kim`).
+0111-0114, 0116-0119, 0128-0139, 0141-0154, 0156, 0201, 0205, 0210, 0212-0215, 0227, 0228, 0230, 0236, 0238, 0239, 0245, 0247, 0249-0252 are this project's own patches, signed off by the author (`Signed-off-by: Joonhoe Kim`).
 
 | # | Subject | Author (`From:`) | Origin | Status | sha256 |
 |---|---|---|---|---|---|
@@ -217,7 +217,7 @@ column names the source; see that tree's history for the individual authors.
 | `0201` | drm/msm/dpu: with colour management, use one LM up to the mixer width | Joonhoe Kim | this project | local mixer allocation retained for MST v10 | `45371e91d2f88fd5` |
 | `0202` | drm/msm/dp: suspend and resume the MST topology across system sleep | Joonhoe Kim | [MST v10 30/31](https://lore.kernel.org/all/20261208-msm-dp-mst-v10-30-22c4606f51ac@oss.qualcomm.com/) | backport to v7.3 [^0202-ours] | `b05372e68cfa260d` |
 | `0203` | drm/msm/dp: don't forward PLL_UNLOCK_DET to the AUX interrupt handler | Yongxing Mou | [MST v10 31/31](https://lore.kernel.org/all/20261208-msm-dp-mst-v10-31-22c4606f51ac@oss.qualcomm.com/) | backport to v7.3 | `d88608630530aecc` |
-| `0205` | drm/msm/dp: adapt baldur plug tracking and failed SST PHY cleanup to MST v10 | Joonhoe Kim | this project | local adaptation of 0137 and 0151, unsigned | `2a9432efadbf44a4` |
+| `0205` | drm/msm/dp: adapt baldur plug tracking and failed SST PHY cleanup to MST v10 | Joonhoe Kim | this project | local adaptation of 0137 and 0151 | `e85eb5d9164f53eb` |
 | `0206` | media: iris: Fix iova allocation from restrict region | Vishnu Reddy | upstream `200473c198b2` ([lore](https://lore.kernel.org/all/20260818-reserve_iova_in_driver-v2-1-5005a1154408@oss.qualcomm.com/)), from the 7.3-stable queue | backport; in 7.3.4 | `b504fe3eed372b11` |
 | `0207` | arm64: dts: qcom: kaanapali-lenovo-baldur: Add DisplayPort audio | sotiomake | PR #49, `[jk: …]` fix by this project | local | `8326550d389fe943` |
 | `0209` | wifi: ath12k: Support MAC address from the firmware node | Abel Vesa | RFC 4/5 of "nvmem: Add a UEFI variable backed NVMEM provider" ([lore](https://lore.kernel.org/all/20261014-b4-nvmem-efivar-v1-4-187c85f65018@oss.qualcomm.com/)), with the review fixes in `[jk: …]` | upstream RFC; drop when ath12k reads the firmware node | `da66da79a4088801` |
@@ -261,8 +261,8 @@ column names the source; see that tree's history for the individual authors.
 | `0248` | Input: nt36536 - add double-tap-to-wake (DT2W) via power/wakeup | Zeknes | this project | local | `a427dc0855dd3bf6` |
 | `0249` | media: i2c: s5kjns: limit the analogue gain to 64x | Joonhoe Kim | this project | local | `745e139010b4a14b` |
 | `0250` | PM / devfreq: qcom-memlat: do not poll the CPUCP votes by default | Joonhoe Kim | this project (follow-up to 0126) | local | `d7fe30f7860080f9` |
-| `0251` | media: i2c: dw9719: restore the requested focus on resume | Joonhoe Kim | this project | local | `736552684b8837ff` |
-| `0252` | media: i2c: dw9719: pause before the last GT9764 focus step | Joonhoe Kim | this project (follow-up to 0047 and 0251) | local | `655ca795e8394f21` |
+| `0251` | media: i2c: dw9719: restore the requested focus on resume | Joonhoe Kim | this project | local | `316d3eacd6fa2655` |
+| `0252` | media: i2c: dw9719: pause before the last GT9764 focus step | Joonhoe Kim | this project (follow-up to 0047 and 0251) | local | `9881d645fbec8fc7` |
 
 [^0019-ours]: Replaces this project's own [0019](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t63/kernel/patches/0019-arm64-dts-qcom-kaanapali-add-the-second-DSI-controll.patch) (up to `kernel-t63`), which added the same two nodes but did not feed the PHY clocks to the display clock controller.
 [^0230-v1]: The first version in `kernel-t70`, [0230](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t70/kernel/patches/0230-arm64-dts-qcom-kaanapali-give-the-DCC-TPDM-a-fixed-p.patch) by the reporter, gave the TPDM a fixed peripheral ID; upstream review pointed out that the ID was invented, so the node is now marked failed.

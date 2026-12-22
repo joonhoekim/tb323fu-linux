@@ -5,6 +5,8 @@ Subject: [PATCH] drm/msm/dp: adapt baldur plug tracking and failed SST PHY
  cleanup to MST v10
 
 MST skips the root EDID read. Count a successfully started manager as configured so repeated connected events do not set it up again. Keep the local PHY cleanup on failed SST training, but leave a ready link and MST AUX alone.
+
+Signed-off-by: Joonhoe Kim <26rote@gmail.com>
 ---
  drivers/gpu/drm/msm/dp/dp_display.c | 7 +++++--
  1 file changed, 5 insertions(+), 2 deletions(-)

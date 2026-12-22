@@ -15,6 +15,8 @@ did not reliably restore contrast.
 Wait 20 ms before the last step on the GT9764. At focus settings
 528, 544 and 560 the same comparison gave 91 to 97 percent. Keep
 the normal spacing for the rest of the ramp and for other models.
+
+Signed-off-by: Joonhoe Kim <26rote@gmail.com>
 ---
  drivers/media/i2c/dw9719.c | 7 ++++++-
  1 file changed, 6 insertions(+), 1 deletion(-)

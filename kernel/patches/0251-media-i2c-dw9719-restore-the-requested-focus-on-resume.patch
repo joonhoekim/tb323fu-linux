@@ -11,6 +11,8 @@ the wrong position.
 
 On a Lenovo TB323FU with a GT9764, the last focus write on resume was
 522 for a saved value of 538. Include the saved value in the ramp.
+
+Signed-off-by: Joonhoe Kim <26rote@gmail.com>
 ---
  drivers/media/i2c/dw9719.c | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
