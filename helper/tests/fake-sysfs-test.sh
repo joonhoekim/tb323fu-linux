@@ -183,8 +183,11 @@ $C ledring speed 1000 && $C ledring breathe && sleep 0.2
 bs=""; for i in 1 2 3 4; do bs="$bs $(cat $R$L/brightness)"; sleep 0.13; done
 [ $(echo $bs | tr " " "
 " | sort -u | wc -l) -gt 1 ] && ok "breathing changes the brightness ($bs)" || bad "breathing ($bs)"
-mk $BL/bl_power 4; sleep 0.5; check "screen off: breathing stops at full brightness" $L/brightness 33
+mk $BL/bl_power 4
+waitfor $L/brightness 0 && ok "screen off: ring turns off by default" || bad "ring still on with screen off"
+$C ledring off-with-screen off && waitfor $L/brightness 33 && ok "screen off, ring enabled: breathing stops at full brightness" || bad "ring did not stay at full brightness"
 mk $BL/bl_power 0
+$C ledring off-with-screen on || bad "restore off-with-screen"
 $C ledring pulse '#00ff00' 1 && sleep 0.1 && check "pulse shows its color" $L/multi_intensity "0 255 0"
 sleep 0.6; check "after the pulse: back to the ring color" $L/multi_intensity "1 3 6"
 # a kernel with hardware patterns: breathing runs on the chip
