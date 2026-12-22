@@ -1,0 +1,30 @@
+From 978325252e3123fb80d175eef17d2b217fdfb923 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Tue, 22 Dec 2026 11:13:12 +0900
+Subject: [PATCH] media: i2c: dw9719: restore the requested focus on resume
+
+The ramp starts at the remainder of the saved focus divided by the
+step size. It stops one step short of the saved value, skipping the
+write entirely for values below one step. The V4L2 control still holds
+the saved value, so setting the same focus again can leave the lens at
+the wrong position.
+
+On a Lenovo TB323FU with a GT9764, the last focus write on resume was
+522 for a saved value of 538. Include the saved value in the ramp.
+---
+ drivers/media/i2c/dw9719.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/media/i2c/dw9719.c b/drivers/media/i2c/dw9719.c
+index 195e959..32e79a7 100644
+--- a/drivers/media/i2c/dw9719.c
++++ b/drivers/media/i2c/dw9719.c
+@@ -316,7 +316,7 @@ static int dw9719_resume(struct device *dev)
+ 	if (ret)
+ 		return ret;
+ 
+-	for (val = current_focus % DW9719_CTRL_STEPS; val < current_focus;
++	for (val = current_focus % DW9719_CTRL_STEPS; val <= current_focus;
+ 	     val += DW9719_CTRL_STEPS) {
+ 		ret = dw9719_t_focus_abs(dw9719, val);
+ 		if (ret)

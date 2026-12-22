@@ -261,6 +261,8 @@ column names the source; see that tree's history for the individual authors.
 | `0248` | Input: nt36536 - add double-tap-to-wake (DT2W) via power/wakeup | Zeknes | this project | local | `a427dc0855dd3bf6` |
 | `0249` | media: i2c: s5kjns: limit the analogue gain to 64x | Joonhoe Kim | this project | local | `745e139010b4a14b` |
 | `0250` | PM / devfreq: qcom-memlat: do not poll the CPUCP votes by default | Joonhoe Kim | this project (follow-up to 0126) | local | `d7fe30f7860080f9` |
+| `0251` | media: i2c: dw9719: restore the requested focus on resume | Joonhoe Kim | this project | local | `736552684b8837ff` |
+| `0252` | media: i2c: dw9719: pause before the last GT9764 focus step | Joonhoe Kim | this project (follow-up to 0047 and 0251) | local | `655ca795e8394f21` |
 
 [^0019-ours]: Replaces this project's own [0019](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t63/kernel/patches/0019-arm64-dts-qcom-kaanapali-add-the-second-DSI-controll.patch) (up to `kernel-t63`), which added the same two nodes but did not feed the PHY clocks to the display clock controller.
 [^0230-v1]: The first version in `kernel-t70`, [0230](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t70/kernel/patches/0230-arm64-dts-qcom-kaanapali-give-the-DCC-TPDM-a-fixed-p.patch) by the reporter, gave the TPDM a fixed peripheral ID; upstream review pointed out that the ID was invented, so the node is now marked failed.

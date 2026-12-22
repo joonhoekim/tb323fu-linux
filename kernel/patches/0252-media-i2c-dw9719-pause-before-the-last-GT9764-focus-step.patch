@@ -1,0 +1,46 @@
+From 90b702aca914801265068bbc27591d4efc677e10 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Tue, 22 Dec 2026 12:00:27 +0900
+Subject: [PATCH] media: i2c: dw9719: pause before the last GT9764 focus step
+
+On a Lenovo TB323FU, the GT9764 can leave the image blurred on
+runtime resume even when the last write restores the requested
+focus. The writes complete without reporting an error.
+
+With a stationary text target and fixed exposure and gain, the
+contrast of raw frames 8 through 19 was 15 to 20 percent of that
+measured after moving away and back. Waiting after the last write
+did not reliably restore contrast.
+
+Wait 20 ms before the last step on the GT9764. At focus settings
+528, 544 and 560 the same comparison gave 91 to 97 percent. Keep
+the normal spacing for the rest of the ramp and for other models.
+---
+ drivers/media/i2c/dw9719.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/media/i2c/dw9719.c b/drivers/media/i2c/dw9719.c
+index 32e79a7..4a5c108 100644
+--- a/drivers/media/i2c/dw9719.c
++++ b/drivers/media/i2c/dw9719.c
+@@ -75,6 +75,7 @@
+ /* Giantec GT9764: DW9719 register map, no INFO; values the vendor stack writes */
+ #define GT9764_DEFAULT_SAC		4
+ #define GT9764_DEFAULT_VCM_FREQ		0x7c
++#define GT9764_SETTLE_US		20000
+ 
+ #define to_dw9719_device(x) container_of(x, struct dw9719_device, sd)
+ 
+@@ -322,7 +323,11 @@ static int dw9719_resume(struct device *dev)
+ 		if (ret)
+ 			goto err_power_down;
+ 
+-		usleep_range(DW9719_CTRL_DELAY_US, DW9719_CTRL_DELAY_US + 10);
++		if (dw9719->model == GT9764 &&
++		    current_focus - val == DW9719_CTRL_STEPS)
++			usleep_range(GT9764_SETTLE_US, GT9764_SETTLE_US + 500);
++		else
++			usleep_range(DW9719_CTRL_DELAY_US, DW9719_CTRL_DELAY_US + 10);
+ 	}
+ 
+ 	return 0;
