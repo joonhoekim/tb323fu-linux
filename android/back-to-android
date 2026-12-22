@@ -31,7 +31,8 @@ a=$(find_part boot_a); b=$(find_part boot_b)
 [ "$(cat /sys/class/block/${a#/dev/}/size)" = "$(cat /sys/class/block/${b#/dev/}/size)" ] || { echo "boot_a and boot_b differ in size"; exit 1; }
 echo "boot_a=$a boot_b=$b"
 
-hb=$(sha256sum "$b" | cut -d' ' -f1)
+hb=$(sha256sum "$b") || { echo "cannot hash boot_b; not writing" >&2; exit 1; }
+hb=${hb%% *}
 echo "boot_b sha256 $hb"
 [ "$hb" = "$want" ] || { echo "boot_b is not the expected image; not writing"; exit 1; }
 
@@ -79,15 +80,21 @@ save_current() {
 }
 save_current
 
-dd if="$b" of="$a" bs=1M conv=fsync 2>&1 | tail -1
-sync
-echo 3 > /proc/sys/vm/drop_caches
-ha=$(sha256sum "$a" | cut -d' ' -f1)
-echo "boot_a sha256 $ha"
-[ "$ha" = "$want" ] || { echo "boot_a does not match after the copy -- do NOT reboot; use EDL"; exit 1; }
+boot_failed() {
+	echo "$1 -- do NOT reboot; use EDL" >&2
+	exit 1
+}
 
+dd if="$b" of="$a" bs=1M conv=fsync || boot_failed "boot_a copy failed"
+sync || boot_failed "sync after boot_a copy failed"
+echo 3 > /proc/sys/vm/drop_caches || boot_failed "cannot drop caches"
+ha=$(sha256sum "$a") || boot_failed "cannot hash boot_a"
+ha=${ha%% *}
+echo "boot_a sha256 $ha"
+[ "$ha" = "$want" ] || boot_failed "boot_a does not match after the copy"
+
+sync || boot_failed "final sync failed"
 echo "boot_a is Android again; rebooting"
-sync
 # A shell on the USB serial gadget ignores SIGTERM and blocks in tcsetattr() while the PC
 # does not read the port; "systemctl reboot --force" then waits 90 s for it.
 # Closing that tty also waits up to 15 s for the unread output, with systemd blocked
