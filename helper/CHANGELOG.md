@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.14 — 2026-12-22
+
 - **Updates** brings helper, kernel and graphics driver updates together. Check for helper updates and read
   release notes even when NixOS or a package manager handles installation.
 - **Android** now includes the emergency volume key shortcut. `--page emergency-key` still works.
