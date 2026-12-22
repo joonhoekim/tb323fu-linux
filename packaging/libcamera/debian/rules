@@ -86,7 +86,7 @@ override_dh_strip:
 	# is compiled into libcamera. An unsigned module would run isolated in the proxy process.
 	for m in $(PKG)$(PREFIX)/lib/libcamera/ipa/*.so; do \
 		sh src/ipa/ipa-sign.sh $(LC_BUILD)/src/ipa-priv-key.pem $$m $$m.sign; \
-		$(LC_BUILD)/src/apps/ipa-verify/ipa_verify $$m || exit 1; \
+		LD_LIBRARY_PATH="$(PKG)$(PREFIX)/lib" $(LC_BUILD)/src/apps/ipa-verify/ipa_verify $$m || exit 1; \
 	done
 
 override_dh_makeshlibs:
