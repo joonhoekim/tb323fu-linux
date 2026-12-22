@@ -7,6 +7,15 @@
 # proxy before sleeping, start it again afterwards.
 case "$1" in
 pre)	systemctl stop iio-sensor-proxy.service ;;
-post)	systemctl start --no-block iio-sensor-proxy.service ;;
+post)
+	# Type=dbus. Give the proxy time to acquire its name before systemd
+	# thaws the desktop, which may claim the accelerometer immediately.
+	# NixOS's systemd-sleep PATH can lack coreutils.
+	PATH="${PATH}:/run/current-system/sw/bin"
+	if command -v timeout >/dev/null 2>&1; then
+		timeout 3 systemctl start iio-sensor-proxy.service
+	else
+		systemctl start --no-block iio-sensor-proxy.service
+	fi ;;
 esac
 exit 0

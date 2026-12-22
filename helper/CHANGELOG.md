@@ -5,6 +5,8 @@
 - **NixOS: the new helper runs after a system switch.** A D-Bus call during the switch could start the old version
   again, which then kept running until the next boot.
 - **The quick-settings extension now supports GNOME Shell 51.** The 0.4.12 release lists only versions 48–50.
+- **Automatic rotation after resume.** On NixOS with Subline, the desktop could request the accelerometer
+  before the sensor service had its D-Bus name. The platform sleep hook now waits up to three seconds for it.
 
 ## 0.4.12 — 2026-12-16
 
