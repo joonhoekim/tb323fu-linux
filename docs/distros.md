@@ -24,6 +24,17 @@ seen or heard, or measured.
 | postmarketOS v26.06 (Nura), Plasma Mobile, systemd (experimental) | `tb323fu-pmos-plasma` | `rootfs/postmarketos` (`DESKTOP=plasma-mobile`) | – | Plasma Mobile autologin, touch and rotation, Wi-Fi, speakers, microphone, both cameras, suspend, to Android and back | not yet through the installer; Plasma Camera's preview does not follow the rotation |
 | postmarketOS v26.06 (Nura), GNOME Mobile, systemd (experimental) | `tb323fu-pmos-gnome-mobile` | `rootfs/postmarketos` (`DESKTOP=gnome-mobile`) | – | GDM autologin, touch, rotation (through `tb323fu-autorotate`; the shell does not turn the panel by itself), Wi-Fi, speakers, microphone, both cameras, suspend, to Android and back | not yet through the installer |
 
+### Fedora 45 after an upgrade
+
+One contributor upgraded two tablets from Fedora 44 to 45 in place on internal storage
+with `kernel-t71` ([ROW, 12 GB](https://github.com/joonhoekim/tb323fu-linux/discussions/80)
+and [PRC, 24 GB](https://github.com/joonhoekim/tb323fu-linux/discussions/83)).
+On both tablets, GNOME 51 stopped rotating the screen after resume. Signing out and back in restored rotation.
+
+The quick-settings extension in Open Device Helper 0.4.12 lists GNOME Shell 48–50, so GNOME 51 skips it.
+The current source adds support for GNOME Shell 51. This change does not address the rotation issue.
+The Fedora installer still builds Fedora 44.
+
 ## Installing each one
 
 The guided installer ([Installing Linux](install.md)) builds one system on a PC and writes it to the card; which one
