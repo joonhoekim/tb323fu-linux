@@ -2,11 +2,18 @@
 
 ## Unreleased
 
-- **NixOS: the new helper runs after a system switch.** A D-Bus call during the switch could start the old version
+## 0.4.13 — 2026-12-22
+
+- **The quick-settings extension now supports GNOME Shell 51.**
+- **NixOS runs the new helper after a system switch.** A D-Bus call during the switch could start the old version
   again, which then kept running until the next boot.
-- **The quick-settings extension now supports GNOME Shell 51.** The 0.4.12 release lists only versions 48–50.
+
+Platform files:
+
 - **Automatic rotation after resume.** On NixOS with Subline, the desktop could request the accelerometer
   before the sensor service had its D-Bus name. The platform sleep hook now waits up to three seconds for it.
+- **Switching back to Android.** `back-to-android` now stops before rebooting if writing, syncing or
+  verifying the Android boot image fails.
 
 ## 0.4.12 — 2026-12-16
 
