@@ -42,8 +42,13 @@ mk $G/min_freq 160000000; mk $G/max_freq 1200000000
 mk $G/available_frequencies "160000000 461000000 726000000 1200000000"
 # USB
 mk /sys/bus/platform/devices/a600000.usb/power/wakeup disabled
-mk /sys/bus/spi/devices/spi0.0/power/wakeup disabled
 mk /sys/kernel/config/usb_gadget/g1/UDC a600000.usb; mkdir -p $R/sys/class/udc/a600000.usb
+# Touch: another SPI device also has a wakeup switch and sorts first.
+SPI=/sys/bus/spi/devices
+mk $SPI/spi0.0/power/wakeup enabled; mk $SPI/spi3.0/power/wakeup enabled
+mkdir -p "$R/sys/bus/spi/drivers/spidev" "$R/sys/bus/spi/drivers/NVT-ts-spi"
+ln -s ../../drivers/spidev "$R$SPI/spi0.0/driver"
+ln -s ../../drivers/NVT-ts-spi "$R$SPI/spi3.0/driver"
 # Android
 mk /etc/android-boot.sha256 "$(printf '%064d' 7)"
 mkdir -p $R/usr/local/sbin && printf '#!/bin/sh\necho "fake back-to-android $1" > %s/android-called\n' "$R" > $R/usr/local/sbin/back-to-android && chmod +x $R/usr/local/sbin/back-to-android
@@ -270,7 +275,13 @@ $C memory zram off 2>/dev/null && bad "zram off without the platform unit accept
 $C memory zram size 100 2>/dev/null && bad "zram size 100 accepted" || ok "zram size 100 refused"
 
 $C usb wake on && check "usb wake" /sys/bus/platform/devices/a600000.usb/power/wakeup enabled
-$C touch tap-to-wake on && check "double tap to wake" /sys/bus/spi/devices/spi0.0/power/wakeup enabled
+check "double tap to wake off by default" $SPI/spi3.0/power/wakeup disabled
+check "startup leaves the other SPI device alone" $SPI/spi0.0/power/wakeup enabled
+mk $SPI/spi0.0/power/wakeup disabled
+$C touch tap-to-wake on || bad "could not enable double tap to wake"
+check "double tap to wake" $SPI/spi3.0/power/wakeup enabled
+$C --json touch | grep -q '"TapToWake": true' && ok "touch wake readback" || bad "touch wake readback"
+check "touch setting leaves the other SPI device alone" $SPI/spi0.0/power/wakeup disabled
 $C usb charger-wake off && check "charger wake off (battery)" $B/power/wakeup disabled
 check "charger wake off (UCSI source)" $U/power/wakeup disabled
 $C usb charger-wake on && check "charger wake on" $U/power/wakeup enabled
@@ -302,7 +313,8 @@ restart() {
 	for i in 1 2 3 4 5 6 7 8 9 10; do $BIN/tb323fu-ctl --session versions >/dev/null 2>&1 && break; sleep 0.3; done
 }
 echo disabled > $R/sys/bus/platform/devices/a600000.usb/power/wakeup; echo disabled > $R$U/power/wakeup
-echo disabled > $R/sys/bus/spi/devices/spi0.0/power/wakeup
+mv "$R$SPI/spi3.0" "$R$SPI/spi5.0"
+echo disabled > "$R$SPI/spi5.0/power/wakeup"
 echo 1 > $R/sys/devices/system/cpu/cpufreq/boost
 echo 1 > $R$P/idle_refresh_policy; echo 1000 > $R$P/idle_refresh_ms60; echo 5000 > $R$P/idle_refresh_ms30
 echo 160000000 > $R$G/min_freq; echo 50000 > $R$Q/trip_point_8_temp; echo 99 > $R$L/brightness
@@ -311,7 +323,8 @@ mk $T/thermal_zone58/temp 50000
 restart
 check "restart re-applies charge limit" $B/charge_control_end_threshold 60
 check "restart re-applies usb wake" /sys/bus/platform/devices/a600000.usb/power/wakeup enabled
-check "restart re-applies double tap to wake" /sys/bus/spi/devices/spi0.0/power/wakeup enabled
+check "restart re-applies double tap to wake on a new bus" $SPI/spi5.0/power/wakeup enabled
+check "restart leaves the other SPI device alone" $SPI/spi0.0/power/wakeup disabled
 check "restart re-applies CPU boost off" /sys/devices/system/cpu/cpufreq/boost 0
 check "restart re-applies the refresh policy" $P/idle_refresh_policy 2
 check "restart re-applies the idle timings" $P/idle_refresh_ms60 3000
@@ -329,7 +342,12 @@ $C thermal profile default >/dev/null && grep -q "bypass_declined = false" $R/et
 : > $R/dev/input/event5
 $C reload && [ "$(gain 5)" = "15006000ff7f0000" ] && ok "Reload re-applies vibration strength" || bad "vibration after Reload: $(gain 5)"
 $C bypass on && check "Bypass on" $B/charge_control_end_threshold 62
+# A kernel without the gesture has the touchscreen but no wakeup switch.
+rm "$R$SPI/spi5.0/power/wakeup"
+$C touch tap-to-wake off 2>/dev/null && bad "missing touch wake switch accepted" || ok "missing touch wake switch refused"
 restart
+$C touch 2>/dev/null && bad "Touch without a wakeup switch" || ok "no Touch without a wakeup switch"
+check "no touch wake fallback to unrelated SPI" $SPI/spi0.0/power/wakeup disabled
 check "restart keeps Bypass holding at the capacity" $B/charge_control_end_threshold 62
 $C bypass off && check "Bypass off after the restart restores the limit" $B/charge_control_end_threshold 60
 echo '= broken' >> $R/etc/tb323fu/helper.toml
