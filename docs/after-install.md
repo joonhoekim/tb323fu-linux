@@ -51,7 +51,7 @@ Switch to Linux writes the last confirmed kernel instead and says so.
 
 | Direction | How | Checked |
 |---|---|---|
-| Linux running | [`tools/flash-boot.sh`](../tools/flash-boot.sh) over SSH (USB network: tablet `192.168.7.2`, PC `192.168.7.1`) | verified |
+| Linux running | [`tools/flash-boot.sh`](../tools/flash-boot.sh) over SSH ([USB network from a Linux PC](#usb-network-from-a-linux-pc)) | verified |
 | through Android | [`tools/cycle.sh`](../tools/cycle.sh): back to Android if needed, write `boot_a` over adb, reboot, wait for SSH | verified |
 
 </details>
@@ -164,10 +164,48 @@ tablet's table: the backup contains your device's unique GUIDs. A complete facto
 | Linux does not start, or hangs before the desktop | hold volume up + volume down 10 s for Android (once the boot summary is on the screen; a hang before it needs EDL); then [Recovery → Linux does not boot](recovery.md#linux-does-not-boot) |
 | Android does not start, red "Your device is corrupt" screen, LTBox stopped half-way | [Recovery](recovery.md) (table at the top) |
 | black screen, no reaction to buttons, no USB network | possibly a crash dump state: [Recovery → Getting into EDL](recovery.md#getting-into-edl) |
-| no USB network or serial shell after boot, problems of one distribution | [Distributions → Known problems](distros.md#known-problems) |
+| no USB network or serial shell after boot, problems of one distribution | [USB network from a Linux PC](#usb-network-from-a-linux-pc), [Distributions → Known problems](distros.md#known-problems) |
 | a feature does not work (display modes, USB devices, GPS, …) | [Hardware status](hardware-status.md) and its [Known issues](hardware-status.md#known-issues) |
 | a kernel update did not come up | it goes back by itself after the third start; [helper.md → Kernel updates](helper.md#kernel-updates) |
 
 Anything else: open an issue on GitHub with what you did and what you saw.
+
+### USB network from a Linux PC
+
+The PC can see the USB gadget even when the tablet has no USB network address. With
+[`DEV_ACCESS=1`](install-manual.md#5-put-a-root-filesystem-on-it) (off by default), the root filesystem builders
+assign `192.168.7.2/24` to the tablet's USB NCM interface (`usb0`). Run these checks on the **PC** with the tablet
+awake in Linux.
+
+**No new interface.** Compare `ip -br link` before and after plugging in the cable. Look for the gadget with
+`lsusb -d 1d6b:0104`. If it is missing, try a data cable on the bottom USB-C port and see
+[Known problems](distros.md#known-problems). If it is present, `lsusb -t` should show `Driver=cdc_ncm` for the
+network function. If only the serial port appears, check that the PC's kernel has CDC NCM support.
+
+**No IPv4 address.** Check `ip -br -4 address` and `ip -4 route`. The tablet does not serve DHCP, so an automatic
+wired connection on the PC can time out. If the USB interface lacks `192.168.7.1/24` and no other network uses
+`192.168.7.0/24`, use a manual address with no gateway. On a PC with NetworkManager, look for an existing profile
+with `nmcli connection show`. If you need a new one, replace `enp0s20u1` with the name from `ip -br link`:
+
+```sh
+iface=enp0s20u1
+nmcli connection add type ethernet ifname "$iface" con-name tb323fu-usb autoconnect no \
+    ipv4.method manual ipv4.addresses 192.168.7.1/24 ipv4.never-default yes \
+    ipv6.method link-local ipv6.never-default yes
+nmcli connection up tb323fu-usb
+```
+
+**Wrong route.** `ip -4 route get 192.168.7.2` should show the USB interface after `dev` and `src 192.168.7.1`.
+`ip -4 route show default` should still show your usual route. If the lookup picks Wi-Fi or a VPN, check for
+overlapping subnets or use the tablet's Wi-Fi address instead (`TB323FU_HOST` for the tools).
+
+**Check the link.** Once the route is right, try `ping -c 3 192.168.7.2`. With your SSH key installed on the tablet,
+`ssh root@192.168.7.2 'echo "$SSH_CONNECTION"'` should print `192.168.7.1` and `192.168.7.2` as the first and third
+fields. If SSH reports `Permission denied`, check the login and key, not the route. If neither test gets a reply,
+check that `usb0` has `192.168.7.2/24` on the tablet.
+
+This direct link does not share the PC's internet connection. Forwarding and NAT are a separate setup.
+The example profile does not connect automatically. Run `nmcli connection up tb323fu-usb` again after reconnecting,
+or `nmcli connection delete tb323fu-usb` to remove the profile you added.
 
 [^zram-test]: In one test, 15–17 GB of memory on the 15 GB tablet was killed every time without swap and kept running with zram (compression about 4.5 times), with no measurable difference in build time or latency.

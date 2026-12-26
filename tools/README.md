@@ -3,9 +3,9 @@
 The scripts used while porting. The manual setup is in [docs/rooting.md](../docs/rooting.md) and [docs/install-manual.md](../docs/install-manual.md);
 [`install/`](install/README.md) is the guided installer (Ubuntu on the microSD card; Windows/WSL2, Linux or macOS; status in [docs/install.md](../docs/install.md)).
 
-Every script starts with its usage. Hosts are never hard-coded except the tablet's USB network default: the root filesystem sets up a
-USB network gadget in which the tablet is **192.168.7.2** and the PC is 192.168.7.1. Set `TB323FU_HOST` to use another address
-(e.g. Wi-Fi).
+Every script starts with its usage. The scripts that use SSH default to the tablet's USB address **192.168.7.2**
+(PC: `192.168.7.1/24`). See [USB network from a Linux PC](../docs/after-install.md#usb-network-from-a-linux-pc)
+for the developer setup and how to check the link. Set `TB323FU_HOST` to use another address (e.g. Wi-Fi).
 
 ## Build and flash (PC)
 
