@@ -93,8 +93,8 @@ required. The selection lives on the **state root**: the first present of `baldu
 CLI: `tb323fu-ctl boot` (`list`, `next NAME`, `clear`, `default NAME`, `reboot NAME`, `rescan`); the app has the
 **Systems** page. The helper's `Boot` object ([D-Bus API](helper-reference.md#d-bus-api)) reads each root's `os-release`
 (mounted read-only, cached) and checks it against the running kernel (`RootHealth`): audio DSP and Wi-Fi firmware, and,
-when the boot image has no shared modules or the root is in `own` mode, the modules directory with `modules.dep` and
-`extra/` (the aw882xx amplifier driver). `tb323fu-ctl boot list` prints the problems under the root; the app warns on
+when the boot image has no shared modules or the root is in `own` mode, `modules.dep` and the aw882xx amplifier
+driver at the path it lists. `tb323fu-ctl boot list` prints the problems under the root; the app warns on
 the row and in the restart dialog.
 
 ## Kernel updates

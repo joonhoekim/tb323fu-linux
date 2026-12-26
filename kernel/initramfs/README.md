@@ -61,8 +61,9 @@ Nothing third-party is stored here:
 ### Kernel modules (shared)
 
 The image carries **all** modules of its kernel: `build.sh -m` puts the installed tree (`make modules_install
-INSTALL_MOD_STRIP=1`, the out-of-tree aw882xx driver in `extra/`, `depmod` run at build time, no `updates/`) into the
-cpio as one squashfs, `/lib/modules/<release>.sqfs` (xz, about 6 MB for some 750 modules). `init` mounts it on
+INSTALL_MOD_STRIP=1`, the out-of-tree aw882xx driver, `depmod` run at build time) into the cpio as one squashfs,
+`/lib/modules/<release>.sqfs`. Before packing, the builder checks that `modules.dep` lists `snd-soc-aw882xx.ko`
+and the file exists at the indexed path (usually in `extra/`). `init` mounts the squashfs on
 `/lib/modules/<release>` (loop device, read-only), loads the early modules from it by `modules.dep`, and before
 `switch_root` moves the mount to `lib/modules/<release>` **inside the chosen root** — resolved there, so a merged-`/usr`
 root gets it on `/usr/lib/modules/<release>` and NixOS (no `/lib`) on a new `/lib/modules/<release>`. After boot:
