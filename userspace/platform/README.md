@@ -63,7 +63,7 @@ them with `install.sh`; the Debian, Arch and Nix packages in `packaging/` carry 
 
 | File | What |
 |---|---|
-| `bin/tb323fu-check` | checks each part of the device (DSPs, GPU, touch, pen, audio, sensors, cameras, Wi-Fi, Bluetooth, battery, the last start) and prints PASS / WARN / FAIL with a hint; `--markdown` for an issue. No root; no device IDs, addresses, network names or log lines. The helper's diagnostics export includes its output |
+| `bin/tb323fu-check` | checks DSPs, GPU, touch, pen, motor inputs, lid switch, audio, sensors, cameras, Wi-Fi, Bluetooth, battery and the last start. INFO reports capabilities such as motor registration, SKIP an unavailable check. Use `--markdown` for an issue. No root; no device IDs, addresses, network names or log lines. The helper's diagnostics export includes its output |
 
 ### Configuration → `/etc/tb323fu` (installed only when absent)
 
