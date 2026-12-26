@@ -8,9 +8,13 @@ t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 cd "$t"
 cat > check <<'EOF'
-systemctl() { [ "$1" = --failed ]; }
+systemctl() {
+	[ "$1" = --failed ] || return 1
+	if [ -e bus-down ]; then echo private-error >&2; return 1; fi
+	cat units
+}
 uname() { echo "${RELEASE:-7.3.0-tb323fu-t72}"; }
-df() { echo header; echo disk 0 0 4194304; }
+df() { [ -e df-down ] && return 1; echo header; echo disk 0 0 "${FREE:-4194304}"; }
 EOF
 printf '%s\n' '#!/bin/sh' 'exit 1' > tb323fu-ctl
 chmod +x tb323fu-ctl
@@ -23,7 +27,7 @@ mkdir -p proc/device-tree/gpio-keys/switch-lid proc/bus/input proc/asound dev/dr
 printf 'lenovo,baldur\0qcom,kaanapali\0' > proc/device-tree/compatible
 echo 'PRETTY_NAME=Test' > etc/os-release
 echo 0.4.5 > usr/share/tb323fu/platform-version
-touch etc/NIXOS dev/dri/renderD128 dev/fastrpc-adsp-secure dev/media0
+touch units etc/NIXOS dev/dri/renderD128 dev/fastrpc-adsp-secure dev/media0
 for name in adsp cdsp; do
 	d=sys/class/remoteproc/remoteproc-$name
 	mkdir -p "$d"
@@ -96,6 +100,19 @@ rm "$inputs"
 run 0 --markdown
 expect '^SKIP inputs '
 expect '^\*\*tb323fu-check\*\*: 0 failed, 0 warnings,'
+tablet "$motor" "$motor"
+touch bus-down df-down
+run 0
+expect '^SKIP units '
+expect '^SKIP disk '
+rm bus-down df-down
+printf '%s\n' 'foo.service failed' 'bar@private-instance.service failed' 'private-name.mount failed' > units
+run 0 --markdown
+expect '^WARN units +failed: foo.service bar@\*\.service \(1 other\)$'
+expect '^PASS disk +root: 4 GB free'
+: > units
+FREE=524288 run 0
+expect '^WARN disk +root: 0 GB free'
 echo other > proc/device-tree/compatible
 run 2
 expect 'nothing to check'

@@ -63,15 +63,18 @@ else
 fi
 
 # ---- system ------------------------------------------------------------------
-if have systemctl; then
+if ! units=$(systemctl --failed --plain --no-legend 2>/dev/null); then
+	row SKIP units "cannot list failed system units"
+elif [ -z "$units" ]; then
+	row PASS units "no failed system units"
+else
 	# instance names, mounts and devices can carry user names, UUIDs or network names
-	failed=$(systemctl --failed --plain --no-legend 2>/dev/null | awk '
+	failed=$(printf '%s\n' "$units" | awk '
 		$1 ~ /^[A-Za-z0-9_.-]+\.(service|socket|timer|path|target)$/ { n = n " " $1; next }
 		$1 ~ /^[A-Za-z0-9_.-]+@/ { u = $1; sub(/@.*\./, "@*.", u); n = n " " u; next }
 		{ o++ }
 		END { if (o) n = n " (" o " other)"; sub(/^ /, "", n); print n }')
-	if [ -n "$failed" ]; then row WARN units "failed: $failed" "systemctl status UNIT shows why"
-	else row PASS units "no failed system units"; fi
+	row WARN units "failed: $failed" "systemctl status UNIT shows why"
 fi
 dsp=
 for r in /sys/class/remoteproc/remoteproc*; do
@@ -83,9 +86,10 @@ case $dsp in
 '') row FAIL dsp "no adsp/cdsp remote processors" "kernel or device tree problem: report it" ;;
 *) row FAIL dsp "${dsp# }" "the DSPs need the firmware from Android ($fwdoc); else: systemctl status tb323fu-dsp" ;;
 esac
-free=$(df -Pk / 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}')
-if [ -n "$free" ] && [ "$free" -lt 2 ]; then row WARN disk "root: ${free} GB free" "updates need a few GB"
-else row PASS disk "root: ${free:-?} GB free"; fi
+free=$(df -Pk / 2>/dev/null | awk 'NR==2 && $4 ~ /^-?[0-9]+$/ {print int($4 / 1048576)}')
+if [ -z "$free" ]; then row SKIP disk "cannot read free space on the root filesystem"
+elif [ "$free" -lt 2 ]; then row WARN disk "root: ${free} GB free" "updates need a few GB"
+else row PASS disk "root: ${free} GB free"; fi
 
 # ---- display, input ----------------------------------------------------------
 if [ -e /dev/dri/renderD128 ]; then row INFO gpu "render node present (its firmware loads on first use, not checked)"
