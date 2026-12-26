@@ -373,6 +373,7 @@ pub fn activate(root: &Path, version: &str) -> Res<()> {
     if st.enabled {
         st.start_trial(version);
         st.save(root)?;
+        write_env(root, true)?;
     }
     Ok(())
 }
@@ -390,6 +391,9 @@ pub fn rollback(root: &Path) -> Res<String> {
     st.trial.clear();
     st.tries = 0;
     st.save(root)?;
+    if st.enabled {
+        write_env(root, true)?;
+    }
     Ok(format!("Mesa {prev} is current again ({cur} kept as the previous version)"))
 }
 
