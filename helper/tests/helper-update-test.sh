@@ -9,7 +9,8 @@
 # restart is a script that starts whatever daemon the fake root holds now.
 # Covers: check, package-manager and NixOS refusal, damaged download, required
 # signature, min_platform, update + health check, rollback, a release whose
-# daemon does not start (automatic rollback), paths outside the allow-list.
+# daemon does not start (automatic rollback), recovery of an interrupted
+# update, paths outside the allow-list.
 #
 #   dbus-run-session -- sh tests/helper-update-test.sh [BINDIR]     # default target/release
 # Needs: dbus-run-session, python3, curl.
@@ -20,7 +21,7 @@ V1=${V0%.*}.$((${V0##*.} + 1))-test                                         # th
 V2=${V0%.*}.$((${V0##*.} + 2))-test; V3=${V0%.*}.$((${V0##*.} + 3))-test
 repo=$(cd "$here/../.." && pwd)
 BIN=$(cd "${1:-target/release}" && pwd)
-R=$(mktemp -d /tmp/tb323fu-hupd.XXXXXX)
+R=$(mktemp -d "${TMPDIR:-/tmp}/tb323fu-hupd.XXXXXX") || exit 1
 API=$R/api
 export TB323FU_SYSFS_ROOT=$R TB323FU_CONFIG=$R/etc/tb323fu/helper.toml TB323FU_CURRENT_ROOT=baldur-root
 export TB323FU_KERNEL_FETCH=$here/../data/tb323fu-kernel-fetch
@@ -36,10 +37,11 @@ H="python3 $repo/tools/helper-release.py"
 HD=/var/lib/tb323fu/helper
 D=/usr/local/libexec/tb323fu-helperd
 
-# package managers: a fake dpkg-query that owns the helper while $R/owned exists
+# Only the fake dpkg-query owns the helper, and only while $R/owned exists.
 mkdir -p "$R/fakebin"
 printf '#!/bin/sh\n[ -e %s/owned ] && { echo "tb323fu-helper: $2"; exit 0; }\nexit 1\n' "$R" > "$R/fakebin/dpkg-query"
-chmod +x "$R/fakebin/dpkg-query"
+for pm in pacman rpm; do printf '#!/bin/sh\nexit 1\n' > "$R/fakebin/$pm"; done
+chmod +x "$R/fakebin/"*
 export PATH="$R/fakebin:$PATH"
 
 # the restart: stop the running daemon, start the one in the fake root
@@ -91,6 +93,8 @@ $K fake-api "$API" --repo o/r --helper $V1 --dir "$R/rel" --notes "$R/notes.md" 
 
 start
 [ "$(ver)" = $V0 ] && ok "running $V0 from the fake root" || { bad "start: $(ver)"; tail "$R/daemon.log"; }
+$C helper rollback > "$R/out" 2>&1; rc=$?
+[ $rc != 0 ] && grep -q 'nothing to go back to' "$R/out" && ok "rollback before the first update refused" || bad "rollback without a snapshot"
 $C helper | grep -q "^updates    self-update from GitHub Releases" && ok "status: self-update (no package owns the helper)" || { bad "status"; $C helper; }
 $C helper check | grep -q "helper $V1 available (tb323fu-ctl helper update)" && ok "check: $V1 available" || { bad "check"; $C helper check; }
 $C helper notes | grep -q "self-update test" && ok "notes" || bad "notes"
@@ -119,6 +123,10 @@ cfg; $C reload > /dev/null 2>&1
 
 $C helper download | grep -q "helper $V1 downloaded and checked" && ok "download + check (SHA256SUMS, digest, MANIFEST, every file)" || { bad "download"; cat "$R/var/cache/tb323fu-kernel/fetch.log"; }
 $C --json helper | grep -q '"State": "ready"' && ok "  state ready" || bad "  state ready"
+printf 'changed\n' >> "$R$HD/staged/$V1/tree/root$D"
+$C helper install > "$R/out" 2>&1; rc=$?
+[ $rc != 0 ] && grep -q 'changed since it was checked' "$R/out" && cmp -s "$R$D" "$BIN/tb323fu-helperd" && [ ! -e "$R$HD/prev" ] &&
+	ok "install: changed staged daemon refused before replacing any files" || { bad "changed staged daemon"; cat "$R/out"; }
 
 # min_platform in the notes
 printf '## x\n<!-- tb323fu: min_platform=9.9 -->\n' > "$R/notes-min.md"
@@ -132,20 +140,27 @@ $K fake-api "$API" --repo o/r --helper $V1 --dir "$R/rel" --notes "$R/notes.md" 
 $C helper check > /dev/null
 
 # update, health check
+cp "$TB323FU_CONFIG" "$R/original.toml"
 before_other=$(sha256sum "$R/usr/local/bin/other-tool" "$R/etc/systemd/system/other.service" "$R/usr/share/polkit-1/actions/other.policy")
 $C helper update > "$R/out" 2>&1 && grep -q "helper $V1 is running" "$R/out" && ok "update: installed, restarted, health check passed" || { bad "update"; cat "$R/out"; tail -20 "$R/daemon.log"; cat "$R$HD/update.log"; }
 [ "$(ver)" = $V1 ] && ok "  Version $V1" || bad "  version $(ver)"
 cmp -s "$R$D" "$R/stage-$V1$D" && cmp -s "$R/usr/local/bin/tb323fu-ctl" "$R/stage-$V1/usr/local/bin/tb323fu-ctl" && ok "  files = the release tree" || bad "  files"
 [ "$before_other" = "$(sha256sum "$R/usr/local/bin/other-tool" "$R/etc/systemd/system/other.service" "$R/usr/share/polkit-1/actions/other.policy")" ] && ok "  files outside the manifest untouched" || bad "  other files changed"
 grep -q "^version=$V0$" "$R$HD/prev/MANIFEST" && cmp -s "$R$HD/prev/root$D" "$BIN/tb323fu-helperd" && ok "  previous version kept ($HD/prev, version $V0)" || bad "  prev"
+cp -r "$R$HD/prev" "$R/saved-$V0"
+cmp -s "$TB323FU_CONFIG" "$R/original.toml" && ok "  helper.toml kept" || bad "  update changed helper.toml"
 grep -q "^version=$V1$" "$R$HD/current.manifest" && ok "  current.manifest" || bad "  current.manifest"
 [ -z "$(find "$R" -name '*.tb323fu-new')" ] && ok "  no staged leftovers" || bad "  leftovers"
 $C helper | grep -q "^previous   $V0" && $C helper | grep -q "^last       update $V0 -> $V1: ok" && ok "  status: previous and last update" || { bad "  status"; $C helper; }
 
-# rollback
+# A setting changed on the new version must survive going back.
+cfg 'helper_notify = false'
+cp "$TB323FU_CONFIG" "$R/edited.toml"
 $C helper rollback > "$R/out" 2>&1 && grep -q "helper $V0 is running" "$R/out" && ok "rollback: back on $V0" || { bad "rollback"; cat "$R/out"; cat "$R$HD/update.log"; }
 [ "$(ver)" = $V0 ] && cmp -s "$R$D" "$BIN/tb323fu-helperd" && ok "  Version $V0, the original daemon file" || bad "  after rollback"
 grep -q "^version=$V1$" "$R$HD/prev/MANIFEST" && ok "  prev now holds $V1 (rollback is reversible)" || bad "  prev after rollback"
+$C helper check | grep -q "helper $V1 available" && $C --json helper | grep -q '"Available": ""' &&
+	ok "  rolled-back helper reads the new notice setting" || bad "  helper notice setting lost"
 
 # a release whose daemon does not start: the health check fails, the old one comes back
 release $V2 "$R/rel2" "exit 1"
@@ -155,6 +170,17 @@ $C helper update > "$R/out" 2>&1; rc=$?
 [ "$(ver)" = $V0 ] && cmp -s "$R$D" "$BIN/tb323fu-helperd" && ok "  back on $V0, the original daemon file" || { bad "  not restored: $(ver)"; cat "$R$HD/update.log"; }
 $C --json helper | grep -q "\"reason\": \"no answer as helper $V2" && ok "  LastUpdate says why" || { bad "  reason"; $C helper; }
 grep -q "^version=$V1$" "$R$HD/prev/MANIFEST" && ok "  prev unchanged by the failed update" || bad "  prev changed"
+cmp -s "$TB323FU_CONFIG" "$R/edited.toml" && ok "  edited helper.toml survived both rollbacks" || bad "  rollback changed helper.toml"
+
+# Power lost midway through a swap: backup is the version we need, not prev.
+unit=/etc/systemd/system/tb323fu-helperd.service
+mv "$R/saved-$V0" "$R$HD/backup"
+cp "$R$HD/backup/root$unit" "$R/expected.service"
+printf 'partly updated\n' > "$R$unit"
+printf 'result=installing\nkind=update\nfrom=%s\nto=%s\nbackup=backup\n' "$V0" "$V2" > "$R$HD/update-state"
+$C --json helper | grep -q '"State": "interrupted"' && ok "interrupted update detected" || bad "interrupted state"
+$C helper rollback > "$R/out" 2>&1 && [ "$(ver)" = "$V0" ] && cmp -s "$R$unit" "$R/expected.service" &&
+	grep -q '^result=ok$' "$R$HD/update-state" && ok "  recovered from backup ($V0), not prev ($V1)" || { bad "interrupted rollback"; cat "$R/out"; }
 
 # paths outside the allow-list
 release $V3 "$R/rel3" "exit 0"

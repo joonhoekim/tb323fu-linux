@@ -17,7 +17,7 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 BIN=${1:-target/release}
-R=$(mktemp -d /tmp/tb323fu-kupd.XXXXXX)
+R=$(mktemp -d "${TMPDIR:-/tmp}/tb323fu-kupd.XXXXXX") || exit 1
 API=$R/api
 export TB323FU_SYSFS_ROOT=$R TB323FU_CONFIG=$R/etc/tb323fu/helper.toml TB323FU_CURRENT_ROOT=baldur-root
 export TB323FU_KERNEL_FETCH=$here/../data/tb323fu-kernel-fetch
@@ -155,6 +155,8 @@ cmp -s "$R/dev/sda5" "$R/boot-t28.img" && ok "  boot_a = boot-repack-kernel.py's
 cmp -s "$R/var/lib/tb323fu/linux-good.img" "$R/boot-t27.img" && ok "  linux-good.img = the t27 image" || bad "  linux-good.img"
 [ "$(kget trial)" = 7.3.0-rc4-tb323fu-t28 ] && [ "$(kget trial_version)" = "$V28" ] && [ "$(kget trial_channel)" = stable ] && [ -z "$(kget trial_keep)" ] && [ "$(kget good)" = 7.3.0-rc4-tb323fu-t27 ] && ok "  kernel-state: trial t28 (stable, no Keep needed), good t27" || bad "  kernel-state: $(cat "$R/var/lib/tb323fu/kernel-state")"
 $C --json kernel | grep -q '"State": "pending-reboot"' && ok "  state pending-reboot" || bad "  pending-reboot"
+$C kernel keep 2>&1 | grep -q 'not running yet' && cmp -s "$R/var/lib/tb323fu/linux-good.img" "$R/boot-t27.img" &&
+	ok "  Keep before restart refused, t27 still good" || bad "  kept the pending kernel"
 stop
 
 # "restart": t28 runs, the initramfs counted a start
@@ -224,13 +226,35 @@ $C kernel keep | grep -q kept && [ "$(kget good_label)" = "speaker test" ] && ok
 $C kernel install-local "$R/Image-nomods" --keep --yes | grep -q "kept once a system has run 90 s.*no shared modules" && [ -z "$(kget trial_keep)" ] && ok "install-local --keep: no Keep needed; warned about modules" || bad "install-local --keep"
 
 # a manual rollback writes linux-good.img back
+state=$R/var/lib/tb323fu
+cp "$state/kernel-state" "$R/pending.state"
+cp "$R/dev/sda5" "$R/pending.img"
+cp "$R/boot-t27.img" "$state/linux-good.img"
+$C kernel rollback > "$R/out" 2>&1; rc=$?
+[ $rc != 0 ] && grep -q 'linux-good.img does not match its record' "$R/out" && cmp -s "$R/dev/sda5" "$R/pending.img" && cmp -s "$state/kernel-state" "$R/pending.state" &&
+	ok "rollback: mismatched backup refused, pending image and record untouched" || { bad "rollback with a mismatched backup"; cat "$R/out"; }
+cp "$R/boot-local.img" "$state/linux-good.img"
 $C kernel rollback | grep -q "boot_a holds 7.3.0-rc4-tb323fu-t28 again" && cmp -s "$R/dev/sda5" "$R/boot-local.img" && ok "rollback restores linux-good.img (the kept local build)" || bad "rollback"
-[ "$(kget failed)" = 7.3.0-rc4-tb323fu-t28 ] && [ -z "$(kget trial)" ] && ok "  the pending install recorded as failed" || bad "  failed"
+[ "$(kget failed)" = 7.3.0-rc4-tb323fu-t28 ] && [ "$(kget failed_sha256)" = "$(sha "$R/pending.img")" ] && [ -z "$(kget trial)" ] &&
+	ok "  the failed build recorded separately from the good build of the same release" || bad "  failed build"
+cmp -s "$R/dev/sda6" "$R/stock.img" && ok "  boot_b still stock" || bad "  boot_b changed"
+$C --json kernel | grep -q '"State": "rolled-back"' && $C kernel dismiss | grep -q '^dismissed$' && ok "  rollback notice dismissed" || bad "  dismiss rollback"
 
 # settings
 $C kernel channel beta 2>/dev/null && bad "channel beta accepted" || ok "channel beta refused"
+$C charge-limit 73 && ok "set a non-default charge limit before editing update settings" || bad "charge limit"
 $C kernel auto-check on && grep -q 'auto_check = true' "$R/etc/tb323fu/helper.toml" && ok "auto-check persisted" || bad "auto-check"
 grep -q 'source = "github:o/r"' "$R/etc/tb323fu/helper.toml" && ok "source kept when the daemon writes the file" || bad "source lost"
+$C kernel helper-notify off && grep -q 'helper_notify = false' "$TB323FU_CONFIG" && ok "helper notices switched off" || bad "helper-notify"
+stop; mk $B/charge_control_end_threshold 100; start
+[ "$(cat "$R$B/charge_control_end_threshold")" = 73 ] && ok "  unrelated battery setting reapplied after restart" || bad "  battery setting lost"
+$C kernel | grep -q '^channel    testing from github:o/r (daily check on,' && $C kernel check | grep -q 'kernel-t29 available' &&
+	ok "after restart: channel, daily check and local release source kept" || bad "settings after restart"
+$C --json kernel > "$R/status"
+grep -q '"HelperLatest": ""' "$R/status" && $C kernel helper-notify on && $C kernel | grep -q '^helper     9.9.0 available' &&
+	ok "  notices stayed off until re-enabled" || bad "  helper notice setting"
+grep -q '"State": "ready"' "$R/status" && grep -q '"LastFailed": "7.3.0-rc4-tb323fu-t28"' "$R/status" && [ "$(kget failed_seen)" = "$(kget failed)" ] &&
+	ok "  notice stays dismissed, failed release still recorded, t29 ready" || { bad "  dismissal after restart"; cat "$R/status"; }
 
 [ $fail = 0 ] && echo "ALL PASSED" || { echo "SOME FAILED"; tail -30 "$R/daemon.log"; }
 exit $fail
