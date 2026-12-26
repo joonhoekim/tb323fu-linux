@@ -1100,7 +1100,7 @@ impl Boot {
     async fn roots(&self) -> Vec<(String, String, bool, String)> {
         self.cached_roots().await.into_iter().map(|r| (r.name, r.label, r.present, r.init)).collect()
     }
-    /// Root -> what it lacks for the running kernel (modules, extra/ amplifier
+    /// Root -> what it lacks for the running kernel (modules, indexed amplifier
     /// driver, key firmware); roots without problems are left out. A separate
     /// property so the Roots signature stays the same.
     #[zbus(property)]
