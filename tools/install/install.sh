@@ -356,7 +356,17 @@ EOF
 		st_set adb_exe "$exe"
 		export PATH="$WORK/bin:$PATH"
 	else
-		[ -n "${ADB:-}" ] && { mkdir -p "$WORK/bin"; ln -sf "$ADB" "$WORK/bin/adb"; export PATH="$WORK/bin:$PATH"; }
+		if [ -n "${ADB:-}" ]; then
+			local adb_path=$ADB
+			[[ $adb_path = /* ]] || adb_path=$PWD/$adb_path
+			if [[ $DRY = 0 && ( ! -f $adb_path || ! -x $adb_path ) ]]; then
+				warn "ADB is not an executable file: $adb_path"; return 1
+			fi
+			run mkdir -p "$WORK/bin" || return 1
+			run ln -sf "$adb_path" "$WORK/bin/adb" || return 1
+			[ $DRY = 1 ] && return 0
+			export PATH="$WORK/bin:$PATH"
+		fi
 		have adb || { warn "no adb: install your distribution's android-tools / adb package"; [ $DRY = 1 ] || return 1; }
 	fi
 	[ $DRY = 1 ] || adb version 2>/dev/null | sed -n "1,2s/^/  /p"
