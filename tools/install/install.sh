@@ -770,8 +770,8 @@ EOF
 		say "  Instead: run this step again later, set GITHUB_TOKEN, or download the files in a browser."
 		fetch_browser || { rm -f "$WORK/.gh-auth"; return 1; }
 	fi
-	rm -f "$WORK/.gh-auth"
 	[ $DRY = 1 ] && return 0
+	rm -f "$WORK/.gh-auth"
 	downloads_ok || { check_sums "$WORK/kernel" "$(kernel_files)"; warn "the downloads do not check out; delete $WORK/kernel and $WORK/debs and run this step again"; return 1; }
 	say "checked: $WORK/kernel/$(kernel_files); packages: $(deb_files | tr '\n' ' ')"
 }
