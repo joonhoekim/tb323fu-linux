@@ -20,8 +20,14 @@ card_ready() {
 	amixer -c "$1" cget name=aw_dev_1_volume > /dev/null 2>&1
 }
 set_att() {
-	amixer -q -c "$card" cset name=aw_dev_0_volume "$1" &&
-	amixer -q -c "$card" cset name=aw_dev_1_volume "$1"
+	amixer -q -c "$card" cset name="aw_dev_${1}_volume" "$2"
+}
+attenuate() {
+	# Restore each amplifier even if the other control is unavailable.
+	rc=0
+	set_att 0 "$SPEAKER_ATTEN" || rc=$?
+	set_att 1 "$SPEAKER_ATTEN" || rc=$?
+	return "$rc"
 }
 # The configured default output: a user's own choice (headphones, Bluetooth)
 # is kept; empty, the raw speaker sink or an old loudness sink becomes the
@@ -65,14 +71,19 @@ on)
 	i=0
 	until pw-cli ls Node 2>/dev/null | grep -q "node.name = \"$prot\""; do
 		i=$((i + 1))
-		[ $i -gt 20 ] && { echo "no $prot -- staying at $SPEAKER_ATTEN"; set_att "$SPEAKER_ATTEN"; exit 1; }
+		if [ $i -gt 20 ]; then
+			echo "no $prot -- restoring attenuation $SPEAKER_ATTEN"
+			attenuate
+			exit 1
+		fi
 		sleep 0.5
 	done
-	set_att "$SPEAKER_ATTEN_PROTECTED" ;;
+	set_att 0 "$SPEAKER_ATTEN_PROTECTED" &&
+	set_att 1 "$SPEAKER_ATTEN_PROTECTED" ;;
 off)
 	card=$(find_card)
 	[ -n "$card" ] || { echo "no TB323FU sound card"; exit 0; }
-	set_att "$SPEAKER_ATTEN" ;;
+	attenuate ;;
 status)
 	card=$(find_card)
 	[ -n "$card" ] || { echo "no TB323FU sound card"; exit 0; }
