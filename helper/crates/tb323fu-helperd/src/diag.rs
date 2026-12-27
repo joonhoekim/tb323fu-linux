@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Joonhoe Kim
-//! Diagnostics bundle: versions, the pstore archive (text records), the
+//! Diagnostics bundle: versions, last wake IRQ, the pstore archive (text records), the
 //! previous boot's journal tail and this boot's kernel log head, with MAC
 //! addresses, IPv4 addresses, the device serial, the hostname and local user
 //! names replaced, packed as a tarball under /var/lib/tb323fu/diagnostics.
@@ -114,6 +114,23 @@ pub fn sanitize(s: &str, secrets: &[(String, &str)]) -> String {
     t
 }
 
+/// IRQ numbers are assigned at boot. Keep just the action names, not the CPU counters.
+fn wakeup_report(irq: i64, interrupts: &str) -> String {
+    let prefix = format!("{irq}:");
+    let mut report = format!("pm_wakeup_irq {irq}");
+    if let Some(row) = interrupts.lines().find_map(|s| s.trim_start().strip_prefix(&prefix)) {
+        // The tablet kernel prints the trigger type before the (possibly shared) actions.
+        let mut fields = row.split_whitespace();
+        fields.find(|f| matches!(*f, "Edge" | "Level"));
+        for name in fields {
+            report.push(' ');
+            report.push_str(name);
+        }
+    }
+    report.push('\n');
+    report
+}
+
 pub fn export(helper_version: &str) -> Result<PathBuf, String> {
     let out_dir = sys::path(OUT_DIR);
     fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
@@ -129,6 +146,10 @@ pub fn export(helper_version: &str) -> Result<PathBuf, String> {
         versions.push_str(&format!("firmware {f} {st}\n"));
     }
     put("versions.txt", &versions)?;
+    if let Some(irq) = sys::read_i64(&sys::path("/sys/power/pm_wakeup_irq")).filter(|n| *n > 0) {
+        let interrupts = sys::read_opt(&sys::path("/proc/interrupts")).unwrap_or_default();
+        put("wakeup.txt", &wakeup_report(irq, &interrupts))?;
+    }
     if let Some(check) = ["/usr/bin/tb323fu-check", "/usr/local/bin/tb323fu-check", "/run/current-system/sw/bin/tb323fu-check"].into_iter().find(|p| Path::new(p).exists()) {
         put("check.txt", &cmd(&[check]))?;
     }
@@ -170,6 +191,19 @@ fn set_mode(p: &Path, mode: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn last_wakeup_matches_the_irq_column() {
+        let table = "    CPU0  CPU1\n 1267:  267  0  msmgpio  42 Edge  NVT-ts-spi\n\
+                     267:  4  1  pmic_arb  12 Edge  pmic_pwrkey\n\
+                     42:   1  0  GICv3  267 Level  usb, wlan\n";
+        assert_eq!(wakeup_report(267, table), "pm_wakeup_irq 267 pmic_pwrkey\n");
+        assert_eq!(wakeup_report(1267, table), "pm_wakeup_irq 1267 NVT-ts-spi\n");
+        assert_eq!(wakeup_report(42, table), "pm_wakeup_irq 42 usb, wlan\n");
+        assert_eq!(wakeup_report(26, table), "pm_wakeup_irq 26\n");
+        assert_eq!(wakeup_report(267, ""), "pm_wakeup_irq 267\n");
+    }
+
     #[test]
     fn strips() {
         // documentation addresses (RFC 5737); the MAC is built so no literal one sits in the source
