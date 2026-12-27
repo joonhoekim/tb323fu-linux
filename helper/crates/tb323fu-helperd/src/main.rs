@@ -43,8 +43,7 @@ pub struct Runtime {
     wifi_ticks: u32,
     /// motors the gain was written to (a reloaded driver gets it again)
     haptics_seen: Vec<std::path::PathBuf>,
-    /// "full by": the target (local week minute) of the window in progress
-    pub full_by_target: Option<i32>,
+    full_by: Option<FullBy>,
     /// stall rescue: since when charging has stood still below the start threshold
     stall_since: Option<std::time::Instant>,
     stall_rescued: Option<std::time::Instant>,
@@ -53,6 +52,14 @@ pub struct Runtime {
     bypass_armed: Option<std::time::Instant>,
     /// a charging restart in progress (charge_tick)
     arm: Option<Arm>,
+}
+
+/// Keep the target (local week minute) until the window ends, even if a
+/// manual charge limit has taken over. Otherwise the next poll starts it again.
+#[derive(Clone, Copy)]
+enum FullBy {
+    Active(i32),
+    Overridden(i32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -319,7 +326,7 @@ impl Shared {
             }
             let back = match a.what {
                 ArmFor::Bypass => 100,
-                ArmFor::Stall if rt.full_by_target.is_some() => 100,
+                ArmFor::Stall if matches!(rt.full_by, Some(FullBy::Active(_))) => 100,
                 ArmFor::Stall => c.battery.charge_limit,
             };
             if charging && a.stage != ArmStage::Low {
@@ -497,20 +504,21 @@ impl Shared {
             self.full_by_end(false);
             return;
         };
-        if c.battery.bypass || f::battery_dir().is_none() {
-            self.full_by_end(false);
+        if f::battery_dir().is_none() {
             return;
         }
         let Some(now) = sch::now_week_minute() else { return };
-        let plugged = f::external_power();
-        let active = self.rt.lock().unwrap().full_by_target;
-        match active {
-            Some(t) => {
+        let window = self.rt.lock().unwrap().full_by;
+        match window {
+            // Bypass takes over the thresholds, not a manual override's expiry.
+            Some(FullBy::Active(_)) if c.battery.bypass => self.full_by_end(false),
+            Some(FullBy::Active(t) | FullBy::Overridden(t)) => {
                 let d = sch::delta_to(now, t);
-                if d <= -sch::HOLD_AFTER_MIN || (d <= 0 && !plugged) {
+                if d <= -sch::HOLD_AFTER_MIN || (d <= 0 && !f::external_power()) {
                     self.full_by_end(true);
                 }
             }
+            None if c.battery.bypass => {}
             None => {
                 let Some(until) = sch::until_target(now, target_min, &c.battery.full_by_days) else { return };
                 let Ok(i) = f::battery_info() else { return };
@@ -520,7 +528,7 @@ impl Shared {
                     match f::set_charge_limit(100, c.battery.recharge_gap) {
                         Ok(()) => {
                             eprintln!("tb323fu-helperd: full by {}: charging to 100 % ({until} min left, ~{need} min needed)", c.battery.full_by);
-                            self.rt.lock().unwrap().full_by_target = Some((now + until).rem_euclid(sch::WEEK));
+                            self.rt.lock().unwrap().full_by = Some(FullBy::Active((now + until).rem_euclid(sch::WEEK)));
                         }
                         Err(e) => eprintln!("tb323fu-helperd: full by: {e}"),
                     }
@@ -529,12 +537,19 @@ impl Shared {
         }
     }
 
+    pub fn manual_limit_applied(&self) {
+        let mut rt = self.rt.lock().unwrap();
+        if let Some(FullBy::Active(t)) = rt.full_by {
+            rt.full_by = Some(FullBy::Overridden(t));
+        }
+    }
+
     /// End a "full by" window (with `restore`, write the configured limit back).
     pub fn full_by_end(&self, restore: bool) {
-        if self.rt.lock().unwrap().full_by_target.take().is_none() {
+        let c = self.cfg();
+        if !matches!(self.rt.lock().unwrap().full_by.take(), Some(FullBy::Active(_))) {
             return;
         }
-        let c = self.cfg();
         if restore && !c.battery.bypass {
             match f::set_charge_limit(c.battery.charge_limit, c.battery.recharge_gap) {
                 Ok(()) => eprintln!("tb323fu-helperd: full by: limit back to {} %", c.battery.charge_limit),
@@ -544,7 +559,7 @@ impl Shared {
     }
 
     pub fn full_by_active(&self) -> bool {
-        self.rt.lock().unwrap().full_by_target.is_some()
+        matches!(self.rt.lock().unwrap().full_by, Some(FullBy::Active(_)))
     }
 
     /// Write the vibration strength to motors that appeared (start, driver reload).

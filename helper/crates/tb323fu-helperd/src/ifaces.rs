@@ -218,8 +218,8 @@ impl Battery {
     async fn set_charge_limit(&self, percent: u32, #[zbus(header)] hdr: Header<'_>, #[zbus(connection)] conn: &zbus::Connection,
         #[zbus(signal_emitter)] em: SignalEmitter<'_>) -> fdo::Result<()> {
         polkit::check(conn, &hdr, "charge-limit", self.0.no_polkit).await?;
-        self.0.full_by_end(false);
         f::set_charge_limit(percent, self.0.cfg().battery.recharge_gap).map_err(invalid)?;
+        self.0.manual_limit_applied();
         self.0.restore_charge_current();
         self.0.update(|c| {
             c.battery.charge_limit = percent;
