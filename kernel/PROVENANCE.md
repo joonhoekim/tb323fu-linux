@@ -263,6 +263,7 @@ column names the source; see that tree's history for the individual authors.
 | `0250` | PM / devfreq: qcom-memlat: do not poll the CPUCP votes by default | Joonhoe Kim | this project (follow-up to 0126) | local | `d7fe30f7860080f9` |
 | `0251` | media: i2c: dw9719: restore the requested focus on resume | Joonhoe Kim | this project | local | `316d3eacd6fa2655` |
 | `0252` | media: i2c: dw9719: pause before the last GT9764 focus step | Joonhoe Kim | this project (follow-up to 0047 and 0251) | local | `9881d645fbec8fc7` |
+| `0255` | media: iris: only allocate the IBC buffer for AV1 decode | Zeknes | this project (follow-up to 0085; [Iris4 reference](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/c36883418ca9ecd2c1e6e4a917ee319e3adaa6be/vendor/qcom/opensource/video-driver/driver/variant/iris4/src/msm_vidc_buffer_iris4.c#L207-L222)) | upstream candidate | `495b0637789eaa03` |
 
 [^0019-ours]: Replaces this project's own [0019](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t63/kernel/patches/0019-arm64-dts-qcom-kaanapali-add-the-second-DSI-controll.patch) (up to `kernel-t63`), which added the same two nodes but did not feed the PHY clocks to the display clock controller.
 [^0230-v1]: The first version in `kernel-t70`, [0230](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t70/kernel/patches/0230-arm64-dts-qcom-kaanapali-give-the-DCC-TPDM-a-fixed-p.patch) by the reporter, gave the TPDM a fixed peripheral ID; upstream review pointed out that the ID was invented, so the node is now marked failed.
