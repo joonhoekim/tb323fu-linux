@@ -52,6 +52,26 @@ pub struct Runtime {
     bypass_armed: Option<Instant>,
     /// a charging restart in progress (charge_tick)
     arm: Option<Arm>,
+    /// a failed charge threshold restore waiting to be retried (charge_tick)
+    restore_retry: Option<RestoreRetry>,
+}
+
+impl Runtime {
+    /// Retry a failed threshold restore next poll (5 s), then at most once a minute.
+    fn schedule_restore_retry(&mut self, resume: Option<ArmFor>, now: Instant, error: String) {
+        let delay = if self.restore_retry.is_some() { 60 } else { 5 };
+        eprintln!("tb323fu-helperd: restoring charge limit: {error}; retry in {delay} s");
+        self.restore_retry = Some(RestoreRetry { at: now + Duration::from_secs(delay), resume });
+    }
+}
+
+/// A failed charge threshold restore waiting to be retried in charge_tick.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RestoreRetry {
+    /// Earliest time for the next write attempt.
+    at: Instant,
+    /// When the restore came from a charging restart, resume Wait on success.
+    resume: Option<ArmFor>,
 }
 
 /// Keep the target (local week minute) until the window ends, even if a
@@ -264,6 +284,9 @@ impl Shared {
                 Some(now)
             } else {
                 f::set_charge_limit(info.capacity.max(f::CHARGE_LIMIT_MIN).min(100), cfg.battery.recharge_gap)?;
+                let mut rt = self.rt.lock().unwrap();
+                rt.arm = None;
+                rt.restore_retry = None;
                 None
             };
             let prev = cfg.battery.charge_limit;
@@ -276,6 +299,11 @@ impl Shared {
             self.restore_charge_current();
             let back = cfg.battery.saved_limit.unwrap_or(cfg.battery.charge_limit);
             f::set_charge_limit(back, cfg.battery.recharge_gap)?;
+            {
+                let mut rt = self.rt.lock().unwrap();
+                rt.arm = None;
+                rt.restore_retry = None;
+            }
             self.update(|c| {
                 c.battery.charge_limit = back;
                 c.battery.bypass = false;
@@ -300,7 +328,9 @@ impl Shared {
     }
 
     fn arm(&self, what: ArmFor, now: Instant) {
-        self.rt.lock().unwrap().arm = Some(Arm { what, stage: ArmStage::Raise, at: now });
+        let mut rt = self.rt.lock().unwrap();
+        rt.arm = Some(Arm { what, stage: ArmStage::Raise, at: now });
+        rt.restore_retry = None;
     }
 
     /// Charging the firmware should be doing but is not (one step per tick):
@@ -320,6 +350,44 @@ impl Shared {
         let stalled = c.battery.stall_rescue && !c.battery.bypass && i.online
             && i.status == "Not charging" && f::charge_start().is_some_and(|s| i.capacity < s);
         let mut rt = self.rt.lock().unwrap();
+        if let Some(r) = rt.restore_retry {
+            let cancelled = match r.resume {
+                Some(ArmFor::Bypass) => !current_bypass,
+                Some(ArmFor::Stall) => c.battery.bypass,
+                None => c.battery.bypass || matches!(rt.full_by, Some(FullBy::Active(_))),
+            };
+            if cancelled {
+                rt.restore_retry = None;
+                return;
+            }
+            if now < r.at {
+                return;
+            }
+            let back = if current_bypass || matches!(rt.full_by, Some(FullBy::Active(_))) {
+                100
+            } else {
+                c.battery.charge_limit
+            };
+            drop(rt);
+            match f::set_charge_limit(back, c.battery.recharge_gap) {
+                Ok(()) => {
+                    let mut rt = self.rt.lock().unwrap();
+                    if rt.restore_retry == Some(r) {
+                        rt.restore_retry = None;
+                        if let Some(what) = r.resume {
+                            rt.arm = Some(Arm { what, stage: ArmStage::Wait, at: now });
+                        }
+                    }
+                }
+                Err(e) => {
+                    let mut rt = self.rt.lock().unwrap();
+                    if rt.restore_retry == Some(r) {
+                        rt.schedule_restore_retry(r.resume, now, e);
+                    }
+                }
+            }
+            return;
+        }
         if let Some(a) = rt.arm {
             let cancelled = match a.what {
                 ArmFor::Bypass => !current_bypass,
@@ -369,10 +437,20 @@ impl Shared {
                 }
                 ArmStage::Low if wait >= Duration::from_secs(4) => {
                     drop(rt);
-                    let _ = f::set_charge_limit(back, c.battery.recharge_gap);
-                    let mut rt = self.rt.lock().unwrap();
-                    if rt.arm == Some(a) {
-                        rt.arm = Some(Arm { stage: ArmStage::Wait, at: now, ..a });
+                    match f::set_charge_limit(back, c.battery.recharge_gap) {
+                        Ok(()) => {
+                            let mut rt = self.rt.lock().unwrap();
+                            if rt.arm == Some(a) {
+                                rt.arm = Some(Arm { stage: ArmStage::Wait, at: now, ..a });
+                            }
+                        }
+                        Err(e) => {
+                            let mut rt = self.rt.lock().unwrap();
+                            if rt.arm == Some(a) {
+                                rt.arm = None;
+                                rt.schedule_restore_retry(Some(a.what), now, e);
+                            }
+                        }
                     }
                 }
                 ArmStage::Wait if wait >= Duration::from_secs(30) => {
@@ -523,30 +601,30 @@ impl Shared {
     /// "Full by": raise the limit to 100 % when the estimated charging time
     /// before the target begins; back to the configured limit two hours after
     /// the target, or at once when unplugged after it. Not while Bypass is on.
-    pub fn full_by_tick(&self) {
+    pub fn full_by_tick(&self, now: Instant) {
         use tb323fu_helper_core::schedule as sch;
         let c = self.cfg();
         let Ok(target_min) = sch::parse_hhmm(&c.battery.full_by) else {
-            self.full_by_end(false);
+            self.full_by_end(false, now);
             return;
         };
         if f::battery_dir().is_none() {
             return;
         }
-        let Some(now) = sch::now_week_minute() else { return };
+        let Some(min) = sch::now_week_minute() else { return };
         let window = self.rt.lock().unwrap().full_by;
         match window {
             // Bypass takes over the thresholds, not a manual override's expiry.
-            Some(FullBy::Active(_)) if c.battery.bypass => self.full_by_end(false),
+            Some(FullBy::Active(_)) if c.battery.bypass => self.full_by_end(false, now),
             Some(FullBy::Active(t) | FullBy::Overridden(t)) => {
-                let d = sch::delta_to(now, t);
+                let d = sch::delta_to(min, t);
                 if d <= -sch::HOLD_AFTER_MIN || (d <= 0 && !f::external_power()) {
-                    self.full_by_end(true);
+                    self.full_by_end(true, now);
                 }
             }
             None if c.battery.bypass => {}
             None => {
-                let Some(until) = sch::until_target(now, target_min, &c.battery.full_by_days) else { return };
+                let Some(until) = sch::until_target(min, target_min, &c.battery.full_by_days) else { return };
                 let Ok(i) = f::battery_info() else { return };
                 let input = f::charger_info();
                 let need = sch::charge_minutes(i.capacity, i.charge_counter_mah, input.input_mv * input.input_ma / 1000);
@@ -554,7 +632,9 @@ impl Shared {
                     match f::set_charge_limit(100, c.battery.recharge_gap) {
                         Ok(()) => {
                             eprintln!("tb323fu-helperd: full by {}: charging to 100 % ({until} min left, ~{need} min needed)", c.battery.full_by);
-                            self.rt.lock().unwrap().full_by = Some(FullBy::Active((now + until).rem_euclid(sch::WEEK)));
+                            let mut rt = self.rt.lock().unwrap();
+                            rt.full_by = Some(FullBy::Active((min + until).rem_euclid(sch::WEEK)));
+                            rt.restore_retry = None;
                         }
                         Err(e) => eprintln!("tb323fu-helperd: full by: {e}"),
                     }
@@ -565,22 +645,26 @@ impl Shared {
 
     pub fn manual_limit_applied(&self) {
         let mut rt = self.rt.lock().unwrap();
+        rt.restore_retry = None;
+        rt.arm = None;
         if let Some(FullBy::Active(t)) = rt.full_by {
             rt.full_by = Some(FullBy::Overridden(t));
         }
     }
 
     /// End a "full by" window (with `restore`, write the configured limit back).
-    pub fn full_by_end(&self, restore: bool) {
+    pub fn full_by_end(&self, restore: bool, now: Instant) {
         let c = self.cfg();
-        if !matches!(self.rt.lock().unwrap().full_by.take(), Some(FullBy::Active(_))) {
+        let was_active = matches!(self.rt.lock().unwrap().full_by.take(), Some(FullBy::Active(_)));
+        if !was_active || !restore || c.battery.bypass {
             return;
         }
-        if restore && !c.battery.bypass {
-            match f::set_charge_limit(c.battery.charge_limit, c.battery.recharge_gap) {
-                Ok(()) => eprintln!("tb323fu-helperd: full by: limit back to {} %", c.battery.charge_limit),
-                Err(e) => eprintln!("tb323fu-helperd: full by: {e}"),
+        match f::set_charge_limit(c.battery.charge_limit, c.battery.recharge_gap) {
+            Ok(()) => {
+                self.rt.lock().unwrap().restore_retry = None;
+                eprintln!("tb323fu-helperd: full by: limit back to {} %", c.battery.charge_limit);
             }
+            Err(e) => self.rt.lock().unwrap().schedule_restore_retry(None, now, e),
         }
     }
 
@@ -826,8 +910,9 @@ async fn run(no_polkit: bool, session: bool) -> zbus::Result<()> {
         shared.profile_tick(&conn, false).await;
         shared.panel_tick();
         shared.haptics_tick();
-        shared.full_by_tick();
-        shared.charge_tick(Instant::now());
+        let now = Instant::now();
+        shared.full_by_tick(now);
+        shared.charge_tick(now);
         let want = shared.cfg().usb.wake;
         if f::usb_wake().is_some_and(|w| w != want) {
             let _ = f::set_usb_wake(want);
@@ -928,8 +1013,19 @@ mod tests {
         std::env::set_var("TB323FU_SYSFS_ROOT", &root);
         let s = Shared { cfg_path: root.join("helper.toml"), ..Default::default() };
         let now = Instant::now();
-        let tick = |secs| s.charge_tick(now + Duration::from_secs(secs));
+        let at = |secs| now + Duration::from_secs(secs);
+        let tick = |secs| s.charge_tick(at(secs));
         let limits = || (f::charge_start().unwrap(), f::battery_info().unwrap().charge_limit);
+        // A directory in place of the end threshold fails writes even as root.
+        let end = bat.join("charge_control_end_threshold");
+        let fail_write = || {
+            fs::rename(&end, bat.join("end")).unwrap();
+            fs::create_dir(&end).unwrap();
+        };
+        let writable = || {
+            fs::remove_dir(&end).unwrap();
+            fs::rename(bat.join("end"), &end).unwrap();
+        };
 
         tick(0);
         tick(175);
@@ -945,23 +1041,69 @@ mod tests {
         tick(370);
         assert_eq!(limits(), (50, 55));
         s.update(|c| c.battery.stall_rescue = false);
+        fail_write();
         tick(375);
+        writable();
+        tick(379);
+        assert_eq!(limits(), (50, 55), "stall restore must not retry before 5 s");
+        tick(380);
         assert_eq!(limits(), (70, 80), "a temporary 55 % must still be restored");
 
         // Still not charging. No second crossing until the 30-minute cooldown ends.
         s.update(|c| c.battery.stall_rescue = true);
-        tick(405);
         tick(410);
-        tick(590);
+        tick(415);
+        tick(595);
         tick(2165);
         assert_eq!(limits(), (70, 80));
         tick(2170);
         assert_eq!(limits(), (50, 55));
-        s.set_bypass(true).unwrap();
+        fail_write();
         tick(2175);
+        writable();
+        s.set_bypass(true).unwrap();
+        tick(2180);
         assert_eq!(limits(), (52, 62), "limit Bypass owns the thresholds now");
         s.set_bypass(false).unwrap();
         assert_eq!(limits(), (70, 80));
+
+        // A failed FullBy restore retries at +5 s, then backs off to +60 s.
+        let clock = root.join("run/tb323fu-fake-clock");
+        fs::create_dir_all(clock.parent().unwrap()).unwrap();
+        s.update(|c| c.battery.full_by = "07:00".into());
+        fs::write(&clock, "mon 06:30").unwrap();
+        s.full_by_tick(at(2200));
+        assert_eq!(limits(), (90, 100));
+        fs::write(&clock, "mon 09:30").unwrap();
+        fail_write();
+        s.full_by_tick(at(2200));
+        assert_eq!(limits(), (70, 100), "only the start threshold was restored");
+        writable();
+        tick(2204);
+        assert_eq!(limits(), (70, 100), "must not retry before 5 s");
+        fail_write();
+        s.update(|c| c.battery.recharge_gap = 12);
+        tick(2205);
+        assert_eq!(limits(), (68, 100), "first retry runs at 5 s and hits end failure");
+        writable();
+        s.update(|c| c.battery.recharge_gap = 5);
+        tick(2264);
+        assert_eq!(limits(), (68, 100), "must not retry before 60 s backoff");
+        tick(2265);
+        assert_eq!(limits(), (75, 80), "retry after 60 s uses the current recharge gap");
+
+        // A manual charge limit clears a pending restore retry.
+        fs::write(&clock, "tue 06:30").unwrap();
+        s.full_by_tick(at(2300));
+        assert_eq!(limits(), (95, 100));
+        fs::write(&clock, "tue 09:30").unwrap();
+        fail_write();
+        s.full_by_tick(at(2300));
+        writable();
+        f::set_charge_limit(65, 5).unwrap();
+        s.manual_limit_applied();
+        tick(2305);
+        assert_eq!(limits(), (60, 65), "manual limit clears pending restore retry");
 
         std::env::remove_var("TB323FU_SYSFS_ROOT");
         fs::remove_dir_all(root).unwrap();

@@ -318,12 +318,13 @@ impl Battery {
         let mut days = days;
         days.sort_by_key(|d| tb323fu_helper_core::schedule::DAYS.iter().position(|x| x == d));
         days.dedup();
-        self.0.full_by_end(true);
+        let now = std::time::Instant::now();
+        self.0.full_by_end(true, now);
         self.0.update(|c| {
             c.battery.full_by = time.clone();
             c.battery.full_by_days = days.clone();
         });
-        self.0.full_by_tick();
+        self.0.full_by_tick(now);
         invalidate(&em, Self::IFACE, Self::PROPS).await;
         Ok(())
     }
