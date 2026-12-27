@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Joonhoe Kim
 //! Diagnostics bundle: versions, last wake IRQ, the pstore archive (text records), the
-//! previous boot's journal tail and this boot's kernel log head, with MAC
-//! addresses, IPv4 addresses, the device serial, the hostname and local user
+//! previous boot's journal tail and this boot's kernel log head, with MAC and
+//! IP addresses, Wi-Fi names, the device serial, the hostname and local user
 //! names replaced, packed as a tarball under /var/lib/tb323fu/diagnostics.
 
 use std::fs;
+use std::net::Ipv6Addr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tb323fu_helper_core::{features, sys};
@@ -82,6 +83,67 @@ fn strip_ipv4(s: &str) -> String {
     out
 }
 
+/// Validate whole addresses before the MAC and IPv4 passes can mask part of one.
+fn strip_ipv6(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let word = |c: char| c.is_ascii_alphanumeric() || matches!(c, ':' | '_');
+    for part in s.split_inclusive(|c| !word(c) && c != '.') {
+        let mut addr = part.trim_end_matches(|c| !word(c));
+        if addr.ends_with(':') && !addr.ends_with("::") {
+            addr = &addr[..addr.len() - 1];
+        }
+        if addr.contains(':') && addr.parse::<Ipv6Addr>().is_ok() {
+            out.push_str("<ip>");
+            out.push_str(&part[addr.len()..]);
+        } else {
+            out.push_str(part);
+        }
+    }
+    out
+}
+
+/// Span of a quoted or bare Wi-Fi name after a field separator.
+fn ssid_range(line: &str, start: usize) -> std::ops::Range<usize> {
+    let (raw, val) = (&line[start..], line[start..].trim_start_matches([' ', '\t']));
+    let from = line.len() - val.len();
+    if let Some(q @ ('\'' | '"')) = val.chars().next() {
+        let mut it = val[1..].char_indices();
+        while let Some((i, c)) = it.next() {
+            if c == '\\' && q == '"' { it.next(); } else if c == q { return from + 1..from + 1 + i; }
+        }
+        return from + 1..line.trim_end_matches(['\r', '\n']).len();
+    }
+    let field = raw.split([',', ';', ')', ']', '\r', '\n']).next().unwrap();
+    let end = field.match_indices('=').find_map(|(i, _)| field[..i].rfind([' ', '\t'])).unwrap_or(field.len());
+    from..from + field[..end].trim_matches([' ', '\t']).len()
+}
+
+fn strip_ssids(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for line in s.split_inclusive('\n') {
+        let nm = line.contains("NetworkManager") || line.contains("(wifi)");
+        let mut copied = 0;
+        for (i, sep) in line.match_indices(['=', ':', ' ']) {
+            let head = &line[..i];
+            let hit = i >= copied && if sep == " " {
+                line[i + 1..].starts_with(['\'', '"'])
+                    && (head.ends_with("'ssid' value") || nm && [" connection", "access point", "policy: set"].iter().any(|k| head.ends_with(k)))
+            } else {
+                head.trim_end().rsplit(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '-')).next()
+                    .is_some_and(|k| k.eq_ignore_ascii_case("ssid") || k.eq_ignore_ascii_case("essid"))
+            };
+            let name = if hit { ssid_range(line, i + 1) } else { continue };
+            if !name.is_empty() {
+                out.push_str(&line[copied..name.start]);
+                out.push_str("<ssid>");
+                copied = name.end;
+            }
+        }
+        out.push_str(&line[copied..]);
+    }
+    out
+}
+
 fn secrets() -> Vec<(String, &'static str)> {
     let mut v = Vec::new();
     if let Some(s) = sys::read_opt(&sys::path("/proc/device-tree/serial-number")) {
@@ -107,7 +169,8 @@ fn secrets() -> Vec<(String, &'static str)> {
 }
 
 pub fn sanitize(s: &str, secrets: &[(String, &str)]) -> String {
-    let mut t = strip_ipv4(&strip_macs(s));
+    let network = strip_ipv6(&strip_ssids(s));
+    let mut t = strip_ipv4(&strip_macs(&network));
     for (k, r) in secrets {
         t = t.replace(k.as_str(), r);
     }
@@ -213,5 +276,29 @@ mod tests {
         assert_eq!(sanitize("user alice", &[("alice".into(), "<user>")]), "user <user>");
         assert_eq!(sanitize("with address 203.0.113.9.", &[]), "with address <ip>.");
         assert_eq!(sanitize("ver 1.2.3.4.5", &[]), "ver 1.2.3.4.5");
+    }
+
+    #[test]
+    fn strips_ipv6_and_ssids() {
+        let mac = ["02", "00", "5e", "10", "00", "01"].join(":");
+        let tail = ["11", "22", "33", "44", "55", "66"].join(":");
+        let log = format!("12:34:56 src=fe80::1%wlan0/64 dst=[2001:db8::a]:443 2001:DB8:{tail}, ::ffff:192.0.2.1.\n\
+                           2001:db8::/64 via fe80::1: 0000:01:00.0\n\
+                           (SSID='Test Lab' freq=5180) ssid=\"Test \\\"Lab\\\"\" bssid={mac} ssid=Test Lab freq=2412\n\
+                           SSID:\t测试 网, level=-32\nESSID:\"Home Net\"\n\
+                           NetworkManager[1]: Config: added 'ssid' value 'Test Lab'\n\
+                           NetworkManager[1]: (wifi) connection 'Test Lab' access point 'Test Lab'\n\
+                           NetworkManager[1]: policy: set 'Test Lab' (wlan0)\n");
+        let want = "12:34:56 src=<ip>%wlan0/64 dst=[<ip>]:443 <ip>, <ip>.\n\
+                    <ip>/64 via <ip>: 0000:01:00.0\n\
+                    (SSID='<ssid>' freq=5180) ssid=\"<ssid>\" bssid=<mac> ssid=<ssid> freq=2412\n\
+                    SSID:\t<ssid>, level=-32\nESSID:\"<ssid>\"\n\
+                    NetworkManager[1]: Config: added 'ssid' value '<ssid>'\n\
+                    NetworkManager[1]: (wifi) connection '<ssid>' access point '<ssid>'\n\
+                    NetworkManager[1]: policy: set '<ssid>' (wlan0)\n";
+        assert_eq!(sanitize(&log, &[]), want);
+        let keep = "scan_ssid=1 ssid_len=7 ignore_broadcast_ssid=0 (ssid-not-found) SSID is required\n\
+                    NetworkManager[1]: Config: added 'scan_ssid' value '1'\nssid= freq=2412\nSSID='' freq=5805";
+        assert_eq!(sanitize(keep, &[]), keep);
     }
 }
