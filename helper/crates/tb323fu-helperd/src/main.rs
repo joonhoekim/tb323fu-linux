@@ -20,7 +20,7 @@ mod selfupdate;
 use ifaces::*;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tb323fu_helper_core::config::{config_path, Config};
 use tb323fu_helper_core::features as f;
 use tb323fu_helper_core::memory as mem;
@@ -45,11 +45,11 @@ pub struct Runtime {
     haptics_seen: Vec<std::path::PathBuf>,
     full_by: Option<FullBy>,
     /// stall rescue: since when charging has stood still below the start threshold
-    stall_since: Option<std::time::Instant>,
-    stall_rescued: Option<std::time::Instant>,
+    stall_since: Option<Instant>,
+    stall_rescued: Option<Instant>,
     /// "current" Bypass: since when the charger has not been charging
-    bypass_idle_since: Option<std::time::Instant>,
-    bypass_armed: Option<std::time::Instant>,
+    bypass_idle_since: Option<Instant>,
+    bypass_armed: Option<Instant>,
     /// a charging restart in progress (charge_tick)
     arm: Option<Arm>,
 }
@@ -71,11 +71,11 @@ enum ArmFor {
 /// The firmware starts charging again only with a full charge current limit
 /// and after its limit has crossed the charge: Raise (limit up, full current),
 /// Low (limit below the charge), Wait (limit back), one step per tick.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Arm {
     what: ArmFor,
     stage: ArmStage,
-    at: std::time::Instant,
+    at: Instant,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -85,6 +85,7 @@ enum ArmStage {
     Wait,
 }
 
+#[cfg_attr(test, derive(Default))]
 pub struct Shared {
     cfg: Mutex<Config>,
     cfg_path: std::path::PathBuf,
@@ -259,7 +260,7 @@ impl Shared {
                 let (now, max) = f::charge_current().ok_or("no charge current limit in this kernel")?;
                 f::set_charge_current(max)?;
                 f::set_charge_limit(100, cfg.battery.recharge_gap)?;
-                self.arm(ArmFor::Bypass);
+                self.arm(ArmFor::Bypass, Instant::now());
                 Some(now)
             } else {
                 f::set_charge_limit(info.capacity.max(f::CHARGE_LIMIT_MIN).min(100), cfg.battery.recharge_gap)?;
@@ -298,8 +299,8 @@ impl Shared {
         self.update(|c| c.battery.saved_current_ua = None);
     }
 
-    fn arm(&self, what: ArmFor) {
-        self.rt.lock().unwrap().arm = Some(Arm { what, stage: ArmStage::Raise, at: std::time::Instant::now() });
+    fn arm(&self, what: ArmFor, now: Instant) {
+        self.rt.lock().unwrap().arm = Some(Arm { what, stage: ArmStage::Raise, at: now });
     }
 
     /// Charging the firmware should be doing but is not (one step per tick):
@@ -310,17 +311,23 @@ impl Shared {
     /// - stall rescue: 3 minutes on external power, below the start threshold
     ///   and "Not charging" (the firmware stopped by itself), at most every
     ///   30 minutes.
-    pub fn charge_tick(&self) {
-        use std::time::{Duration, Instant};
+    pub fn charge_tick(&self, now: Instant) {
         let c = self.cfg();
         let Ok(i) = f::battery_info() else { return };
-        let now = Instant::now();
         let current_bypass = c.battery.bypass && c.battery.saved_current_ua.is_some();
         let charging = i.status == "Charging";
         let target_ua = c.battery.bypass_current_ma * 1000;
+        let stalled = c.battery.stall_rescue && !c.battery.bypass && i.online
+            && i.status == "Not charging" && f::charge_start().is_some_and(|s| i.capacity < s);
         let mut rt = self.rt.lock().unwrap();
         if let Some(a) = rt.arm {
-            if a.what == ArmFor::Bypass && !current_bypass {
+            let cancelled = match a.what {
+                ArmFor::Bypass => !current_bypass,
+                // Bypass owns the thresholds; once lowered for a stall, the
+                // limit must still go back even if rescue is switched off.
+                ArmFor::Stall => c.battery.bypass,
+            };
+            if cancelled {
                 rt.arm = None;
                 return;
             }
@@ -341,37 +348,48 @@ impl Shared {
                 }
                 return;
             }
-            let wait = now - a.at;
-            let next = match a.stage {
+            let wait = now.saturating_duration_since(a.at);
+            match a.stage {
                 ArmStage::Raise if wait >= Duration::from_secs(6) => {
                     if i.capacity <= 55 {
                         eprintln!("tb323fu-helperd: charging does not start at {} %: too low to restart through the limit", i.capacity);
-                        None
+                        rt.arm = None;
+                        drop(rt);
+                        if a.what == ArmFor::Bypass {
+                            let _ = f::set_charge_current(target_ua);
+                        }
                     } else {
+                        drop(rt);
                         let _ = f::set_charge_limit(55, c.battery.recharge_gap.min(5));
-                        Some(ArmStage::Low)
+                        let mut rt = self.rt.lock().unwrap();
+                        if rt.arm == Some(a) {
+                            rt.arm = Some(Arm { stage: ArmStage::Low, at: now, ..a });
+                        }
                     }
                 }
                 ArmStage::Low if wait >= Duration::from_secs(4) => {
+                    drop(rt);
                     let _ = f::set_charge_limit(back, c.battery.recharge_gap);
-                    Some(ArmStage::Wait)
+                    let mut rt = self.rt.lock().unwrap();
+                    if rt.arm == Some(a) {
+                        rt.arm = Some(Arm { stage: ArmStage::Wait, at: now, ..a });
+                    }
                 }
                 ArmStage::Wait if wait >= Duration::from_secs(30) => {
                     eprintln!("tb323fu-helperd: charging did not start again at {} %", i.capacity);
-                    None
+                    rt.arm = None;
+                    drop(rt);
+                    if a.what == ArmFor::Bypass {
+                        let _ = f::set_charge_current(target_ua);
+                    }
                 }
-                _ => return,
-            };
-            rt.arm = next.map(|stage| Arm { stage, at: now, ..a });
-            if rt.arm.is_none() && a.what == ArmFor::Bypass {
-                drop(rt);
-                let _ = f::set_charge_current(target_ua);
+                _ => {}
             }
             return;
         }
         if current_bypass {
             rt.stall_since = None;
-            if charging || !f::external_power() {
+            if charging || !i.online {
                 rt.bypass_idle_since = None;
                 drop(rt);
                 if charging && f::charge_current().is_some_and(|(ua, _)| ua != target_ua) {
@@ -380,7 +398,9 @@ impl Shared {
                 return;
             }
             let since = *rt.bypass_idle_since.get_or_insert(now);
-            if now - since >= Duration::from_secs(20) && rt.bypass_armed.is_none_or(|t| now - t >= Duration::from_secs(120)) {
+            if now.saturating_duration_since(since) >= Duration::from_secs(20)
+                && rt.bypass_armed.is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_secs(120))
+            {
                 rt.bypass_armed = Some(now);
                 rt.bypass_idle_since = None;
                 drop(rt);
@@ -388,23 +408,29 @@ impl Shared {
                     let _ = f::set_charge_current(max);
                 }
                 eprintln!("tb323fu-helperd: Bypass: the charger stopped at {} %, starting it again", i.capacity);
-                self.arm(ArmFor::Bypass);
+                self.arm(ArmFor::Bypass, now);
             }
             return;
         }
         rt.bypass_idle_since = None;
-        let stalled = c.battery.stall_rescue && !c.battery.bypass && f::external_power()
-            && i.status == "Not charging" && f::charge_start().is_some_and(|s| i.capacity < s);
         if !stalled {
             rt.stall_since = None;
             return;
         }
         let since = *rt.stall_since.get_or_insert(now);
-        if now - since >= Duration::from_secs(180) && rt.stall_rescued.is_none_or(|t| now - t >= Duration::from_secs(1800)) {
+        if now.saturating_duration_since(since) >= Duration::from_secs(180)
+            && rt.stall_rescued.is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_secs(1800))
+        {
             rt.stall_rescued = Some(now);
             rt.stall_since = None;
-            // the limit is already up: go straight to crossing it
-            rt.arm = Some(Arm { what: ArmFor::Stall, stage: ArmStage::Raise, at: now - Duration::from_secs(6) });
+            if i.capacity <= 55 {
+                eprintln!("tb323fu-helperd: charging does not start at {} %: too low to restart through the limit", i.capacity);
+            } else {
+                // the limit is already up: cross the charge right away
+                rt.arm = Some(Arm { what: ArmFor::Stall, stage: ArmStage::Low, at: now });
+                drop(rt);
+                let _ = f::set_charge_limit(55, c.battery.recharge_gap.min(5));
+            }
         }
     }
 
@@ -631,7 +657,7 @@ fn apply_startup(s: &Shared) {
             if let Some((_, max)) = f::charge_current() {
                 let _ = f::set_charge_current(max);
             }
-            s.arm(ArmFor::Bypass);
+            s.arm(ArmFor::Bypass, Instant::now());
         } else {
             s.restore_charge_current();
         }
@@ -801,7 +827,7 @@ async fn run(no_polkit: bool, session: bool) -> zbus::Result<()> {
         shared.panel_tick();
         shared.haptics_tick();
         shared.full_by_tick();
-        shared.charge_tick();
+        shared.charge_tick(Instant::now());
         let want = shared.cfg().usb.wake;
         if f::usb_wake().is_some_and(|w| w != want) {
             let _ = f::set_usb_wake(want);
@@ -877,5 +903,67 @@ fn main() {
     if let Err(e) = zbus::block_on(run(no_polkit, session)) {
         eprintln!("tb323fu-helperd: {e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn stall_rescue() {
+        let root = std::env::temp_dir().join(format!("tb323fu-stall-{}", std::process::id()));
+        let bat = root.join("sys/class/power_supply/qcom-battmgr-bat");
+        let usb = root.join("sys/class/power_supply/qcom-battmgr-usb");
+        fs::create_dir_all(&bat).unwrap();
+        fs::create_dir_all(&usb).unwrap();
+        fs::write(bat.join("type"), "Battery").unwrap();
+        fs::write(bat.join("status"), "Not charging").unwrap();
+        fs::write(bat.join("capacity"), "62").unwrap();
+        fs::write(bat.join("charge_control_start_threshold"), "70").unwrap();
+        fs::write(bat.join("charge_control_end_threshold"), "80").unwrap();
+        fs::write(usb.join("type"), "USB").unwrap();
+        fs::write(usb.join("online"), "1").unwrap();
+        std::env::set_var("TB323FU_SYSFS_ROOT", &root);
+        let s = Shared { cfg_path: root.join("helper.toml"), ..Default::default() };
+        let now = Instant::now();
+        let tick = |secs| s.charge_tick(now + Duration::from_secs(secs));
+        let limits = || (f::charge_start().unwrap(), f::battery_info().unwrap().charge_limit);
+
+        tick(0);
+        tick(175);
+        assert_eq!(limits(), (70, 80));
+        s.update(|c| c.battery.stall_rescue = false);
+        tick(180);
+        assert_eq!(limits(), (70, 80), "rescue switched off before crossing");
+
+        s.update(|c| c.battery.stall_rescue = true);
+        tick(190);
+        tick(365);
+        assert_eq!(limits(), (70, 80));
+        tick(370);
+        assert_eq!(limits(), (50, 55));
+        s.update(|c| c.battery.stall_rescue = false);
+        tick(375);
+        assert_eq!(limits(), (70, 80), "a temporary 55 % must still be restored");
+
+        // Still not charging. No second crossing until the 30-minute cooldown ends.
+        s.update(|c| c.battery.stall_rescue = true);
+        tick(405);
+        tick(410);
+        tick(590);
+        tick(2165);
+        assert_eq!(limits(), (70, 80));
+        tick(2170);
+        assert_eq!(limits(), (50, 55));
+        s.set_bypass(true).unwrap();
+        tick(2175);
+        assert_eq!(limits(), (52, 62), "limit Bypass owns the thresholds now");
+        s.set_bypass(false).unwrap();
+        assert_eq!(limits(), (70, 80));
+
+        std::env::remove_var("TB323FU_SYSFS_ROOT");
+        fs::remove_dir_all(root).unwrap();
     }
 }
