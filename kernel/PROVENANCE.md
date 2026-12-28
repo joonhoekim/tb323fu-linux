@@ -263,6 +263,8 @@ column names the source; see that tree's history for the individual authors.
 | `0250` | PM / devfreq: qcom-memlat: do not poll the CPUCP votes by default | Joonhoe Kim | this project (follow-up to 0126) | local | `d7fe30f7860080f9` |
 | `0251` | media: i2c: dw9719: restore the requested focus on resume | Joonhoe Kim | this project | local | `316d3eacd6fa2655` |
 | `0252` | media: i2c: dw9719: pause before the last GT9764 focus step | Joonhoe Kim | this project (follow-up to 0047 and 0251) | local | `9881d645fbec8fc7` |
+| `0253` | drm/msm: Fix GMEM_BASE on a8xx | Connor Abbott | upstream `6036663be30a` via linux-7.3.y `9f3d2502105d` (context adjusted for `info->gmem` in v7.3) | backport; in 7.3.8 | `d5753304d75810f2` |
+| `0254` | drm/msm/devfreq: Record idle_time at GPU idle onset | Jie Zhang | upstream `393dc23e4104` via linux-7.3.y `6ac0606e1684` | backport; in 7.3.10 | `ec3cc1a33e80e1fc` |
 
 [^0019-ours]: Replaces this project's own [0019](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t63/kernel/patches/0019-arm64-dts-qcom-kaanapali-add-the-second-DSI-controll.patch) (up to `kernel-t63`), which added the same two nodes but did not feed the PHY clocks to the display clock controller.
 [^0230-v1]: The first version in `kernel-t70`, [0230](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t70/kernel/patches/0230-arm64-dts-qcom-kaanapali-give-the-DCC-TPDM-a-fixed-p.patch) by the reporter, gave the TPDM a fixed peripheral ID; upstream review pointed out that the ID was invented, so the node is now marked failed.

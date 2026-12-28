@@ -16,7 +16,7 @@ The series by subsystem. Origin, author and status of each patch: [PROVENANCE.md
 | Audio | 0034, 0035, 0037 (ASoC), 0075-0077 (GPR/APM), 0207 (DisplayPort audio link); the amplifier driver is [out of tree](#out-of-tree-module) |
 | Camera | 0013-0018 (CSI2 PHY, linux-next), 0040, 0042, 0043 (CAMSS), 0041, 0045 (sensors), 0044 (CCI pull-up), 0047 (focus motor), 0063, 0064, 0074 (camera PLL), 0116, 0249 (rear gain range), 0251 (restore the saved focus on resume), 0252 (GT9764 final step timing) |
 | Video (iris) | 0084-0095, 0111, 0112, 0206 (no internal buffer in the IOVA range the firmware cannot address; 8K HEVC 10-bit used to reset the tablet) |
-| GPU | 0001-0006 (GPU DT, queued for v7.4), 0010 and its revert 0080, 0227 (DDR votes at 826-1000 MHz, the downstream bus maxima) |
+| GPU | 0001-0006 (GPU DT, queued for v7.4), 0010 and its revert 0080, 0227 (DDR votes at 826-1000 MHz, the downstream bus maxima), 0253 (report the 64 MiB GMEM base on A8xx), 0254 (record the idle timestamp before queuing devfreq work) |
 | CPU idle and capacity | 0031, 0106, 0118 (PSCI domains and cluster idle), 0117 (capacity-dmips-mhz) |
 | Thermal | 0108 |
 | Storage (UFS, microSD) | 0119 (MCQ: multiple I/O queues), 0128 (keeps the MCQ state over suspend), 0129 (clock scaling deadlock), 0141 (MCQ interrupts after an error-handler reset); microSD 0152 (keeps the card when its extension registers or cache enable fail), 0215 (pads at 6 mA, as the stock firmware), 0224-0226 (BH201 retimer: the slot at 100 MHz by default, calibrated to 202 MHz with `sd_retimer_o2.calibrate=1`) |
