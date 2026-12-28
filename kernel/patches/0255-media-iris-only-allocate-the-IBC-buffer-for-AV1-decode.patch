@@ -1,0 +1,36 @@
+From b1027fd059069da5d8675ddf248a3f012e4194d5 Mon Sep 17 00:00:00 2001
+From: Zeknes <zeknes@163.com>
+Date: Sun, 27 Dec 2026 02:38:25 +0800
+Subject: [PATCH] media: iris: only allocate the IBC buffer for AV1 decode
+
+The Gen2 decoder input buffer list includes BUF_PARTIAL for every
+codec. Its size callback unconditionally sizes an AV1 intra block
+copy buffer, so H.264, HEVC and VP9 also get a full UBWC surface.
+
+At 7680x4320 this costs 66,670,592 bytes per set of input buffers.
+The old set can still be mapped when the new one is allocated at
+the first source change. This wastes scarce IOVA space on Kaanapali.
+
+Return zero for codecs that do not use the AV1 IBC buffer. The
+internal buffer allocator already skips zero-sized buffers.
+
+Fixes: 819fcf055438 ("media: iris: Add internal buffer calculation for AV1 decoder")
+Signed-off-by: Zeknes <zeknes@163.com>
+---
+ drivers/media/platform/qcom/iris/iris_vpu_buffer.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/media/platform/qcom/iris/iris_vpu_buffer.c b/drivers/media/platform/qcom/iris/iris_vpu_buffer.c
+index 1248e3c..bb8ca06 100644
+--- a/drivers/media/platform/qcom/iris/iris_vpu_buffer.c
++++ b/drivers/media/platform/qcom/iris/iris_vpu_buffer.c
+@@ -1003,6 +1003,9 @@ static u32 iris_vpu_dec_partial_size(struct iris_inst *inst)
+ 	u32 height = f->fmt.pix_mp.height;
+ 	u32 width = f->fmt.pix_mp.width;
+ 
++	if (inst->codec != V4L2_PIX_FMT_AV1)
++		return 0;
++
+ 	return hfi_buffer_ibc_av1d(width, height);
+ }
+ 
