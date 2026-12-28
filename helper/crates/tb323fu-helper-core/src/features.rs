@@ -591,19 +591,29 @@ pub fn gpu_limits_valid(min_mhz: u32, max_mhz: u32) -> Res<()> {
 // ---------------------------------------------------------------- touch
 
 /// The touchscreen's wakeup switch: enabled = a double tap on the dark screen
-/// wakes the tablet. Absent on kernels without the wake gesture.
-pub fn tap_wake_file() -> PathBuf {
-    sys::path("/sys/bus/spi/devices/spi0.0/power/wakeup")
+/// wakes the tablet. SPI bus numbers can change, so match the bound driver.
+pub fn tap_wake_file() -> Option<PathBuf> {
+    let base = sys::path("/sys/bus/spi/devices");
+    sys::list_dir(&base).into_iter().find_map(|n| {
+        let dev = base.join(n);
+        let driver = std::fs::read_link(dev.join("driver")).ok()?;
+        if driver.file_name()? != "NVT-ts-spi" {
+            return None;
+        }
+        let wake = dev.join("power/wakeup");
+        wake.is_file().then_some(wake)
+    })
 }
 
 pub fn tap_wake() -> Option<bool> {
-    sys::read_opt(&tap_wake_file()).map(|s| s == "enabled")
+    sys::read_opt(&tap_wake_file()?).map(|s| s == "enabled")
 }
 
 /// Takes effect the next time the display goes off when enabling, at once
 /// when disabling.
 pub fn set_tap_wake(on: bool) -> Res<()> {
-    sys::write(&tap_wake_file(), if on { "enabled" } else { "disabled" }).map_err(|e| werr("double tap to wake", e))
+    let wake = tap_wake_file().ok_or("no touchscreen wakeup switch")?;
+    sys::write(&wake, if on { "enabled" } else { "disabled" }).map_err(|e| werr("double tap to wake", e))
 }
 
 // ---------------------------------------------------------------- USB
