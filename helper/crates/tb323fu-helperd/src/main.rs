@@ -107,6 +107,9 @@ enum ArmStage {
 
 #[cfg_attr(test, derive(Default))]
 pub struct Shared {
+    /// Serialize charging decisions, sysfs writes and their state updates.
+    /// Take before cfg or rt, and release before awaiting D-Bus calls.
+    charge_lock: Mutex<()>,
     cfg: Mutex<Config>,
     cfg_path: std::path::PathBuf,
     pub no_polkit: bool,
@@ -142,6 +145,7 @@ impl Shared {
     }
 
     pub fn reload(&self) {
+        let _charge = self.charge_lock.lock().unwrap();
         let (c, _) = Config::load(&self.cfg_path);
         *self.cfg.lock().unwrap() = c;
         self.rt.lock().unwrap().haptics_seen.clear();
@@ -243,10 +247,11 @@ impl Shared {
     /// Bypass while the thermal profile is performance on external power
     /// (when `performance_bypass`), undone when performance ends.
     fn performance_bypass_tick(&self, perf_on: bool) {
+        let _charge = self.charge_lock.lock().unwrap();
         let c = self.cfg();
         if perf_on {
             if c.thermal.performance_bypass && !c.battery.bypass && !c.thermal.bypass_declined && f::battery_dir().is_some() && f::external_power() {
-                match self.set_bypass(true) {
+                match self.set_bypass_locked(true) {
                     Ok(()) => {
                         self.update(|c| c.thermal.bypass_auto = true);
                         eprintln!("tb323fu-helperd: Bypass on for the performance thermal profile");
@@ -261,7 +266,7 @@ impl Shared {
         }
         if c.thermal.bypass_auto {
             if c.battery.bypass {
-                if let Err(e) = self.set_bypass(false) {
+                if let Err(e) = self.set_bypass_locked(false) {
                     eprintln!("tb323fu-helperd: Bypass: {e}");
                 }
             }
@@ -269,9 +274,19 @@ impl Shared {
         }
     }
 
+    pub fn set_bypass(&self, on: bool) -> Result<(), String> {
+        let _charge = self.charge_lock.lock().unwrap();
+        self.set_bypass_locked(on)?;
+        self.update(|c| {
+            c.thermal.bypass_auto = false;
+            c.thermal.bypass_declined = !on;
+        });
+        Ok(())
+    }
+
     /// Bypass: hold the battery where it is (limit = current capacity);
     /// off restores the previous limit.
-    pub fn set_bypass(&self, on: bool) -> Result<(), String> {
+    fn set_bypass_locked(&self, on: bool) -> Result<(), String> {
         let cfg = self.cfg();
         if on && !cfg.battery.bypass {
             let info = f::battery_info()?;
@@ -315,7 +330,7 @@ impl Shared {
 
     /// Give the charge current limit back after the "current" Bypass (a
     /// saved 0, or none, restores the maximum).
-    pub fn restore_charge_current(&self) {
+    fn restore_charge_current(&self) {
         let Some(saved) = self.cfg().battery.saved_current_ua else { return };
         if let Some((_, max)) = f::charge_current() {
             let ua = if saved == 0 { max } else { saved };
@@ -342,6 +357,7 @@ impl Shared {
     ///   and "Not charging" (the firmware stopped by itself), at most every
     ///   30 minutes.
     pub fn charge_tick(&self, now: Instant) {
+        let _charge = self.charge_lock.lock().unwrap();
         let c = self.cfg();
         let Ok(i) = f::battery_info() else { return };
         let current_bypass = c.battery.bypass && c.battery.saved_current_ua.is_some();
@@ -602,10 +618,15 @@ impl Shared {
     /// before the target begins; back to the configured limit two hours after
     /// the target, or at once when unplugged after it. Not while Bypass is on.
     pub fn full_by_tick(&self, now: Instant) {
+        let _charge = self.charge_lock.lock().unwrap();
+        self.full_by_tick_locked(now);
+    }
+
+    fn full_by_tick_locked(&self, now: Instant) {
         use tb323fu_helper_core::schedule as sch;
         let c = self.cfg();
         let Ok(target_min) = sch::parse_hhmm(&c.battery.full_by) else {
-            self.full_by_end(false, now);
+            self.full_by_end_locked(false, now);
             return;
         };
         if f::battery_dir().is_none() {
@@ -615,11 +636,11 @@ impl Shared {
         let window = self.rt.lock().unwrap().full_by;
         match window {
             // Bypass takes over the thresholds, not a manual override's expiry.
-            Some(FullBy::Active(_)) if c.battery.bypass => self.full_by_end(false, now),
+            Some(FullBy::Active(_)) if c.battery.bypass => self.full_by_end_locked(false, now),
             Some(FullBy::Active(t) | FullBy::Overridden(t)) => {
                 let d = sch::delta_to(min, t);
                 if d <= -sch::HOLD_AFTER_MIN || (d <= 0 && !f::external_power()) {
-                    self.full_by_end(true, now);
+                    self.full_by_end_locked(true, now);
                 }
             }
             None if c.battery.bypass => {}
@@ -643,17 +664,30 @@ impl Shared {
         }
     }
 
-    pub fn manual_limit_applied(&self) {
+    pub fn set_manual_limit(&self, percent: u32) -> Result<(), String> {
+        let _charge = self.charge_lock.lock().unwrap();
+        f::set_charge_limit(percent, self.cfg().battery.recharge_gap)?;
         let mut rt = self.rt.lock().unwrap();
         rt.restore_retry = None;
         rt.arm = None;
+        rt.stall_since = None;
         if let Some(FullBy::Active(t)) = rt.full_by {
             rt.full_by = Some(FullBy::Overridden(t));
         }
+        drop(rt);
+        self.restore_charge_current();
+        self.update(|c| {
+            c.battery.charge_limit = percent;
+            c.battery.bypass = false;
+            c.battery.saved_limit = None;
+            c.thermal.bypass_auto = false;
+            c.thermal.bypass_declined = true;
+        });
+        Ok(())
     }
 
     /// End a "full by" window (with `restore`, write the configured limit back).
-    pub fn full_by_end(&self, restore: bool, now: Instant) {
+    fn full_by_end_locked(&self, restore: bool, now: Instant) {
         let c = self.cfg();
         let was_active = matches!(self.rt.lock().unwrap().full_by.take(), Some(FullBy::Active(_)));
         if !was_active || !restore || c.battery.bypass {
@@ -826,6 +860,7 @@ async fn run(no_polkit: bool, session: bool) -> zbus::Result<()> {
     }
 
     let shared = Arc::new(Shared {
+        charge_lock: Mutex::new(()),
         cfg: Mutex::new(cfg),
         cfg_path,
         no_polkit,
@@ -1092,7 +1127,41 @@ mod tests {
         tick(2265);
         assert_eq!(limits(), (75, 80), "retry after 60 s uses the current recharge gap");
 
-        // A manual charge limit clears a pending restore retry.
+        // Queue both writers behind the same lock. Whichever runs first,
+        // the manual limit must survive the poll and the next one.
+        let race_manual = |poll: fn(&Shared, Instant), secs, percent| {
+            let before = limits();
+            let ready = std::sync::Barrier::new(3);
+            let (done, completed) = std::sync::mpsc::channel();
+            std::thread::scope(|scope| {
+                let guard = s.charge_lock.lock().unwrap();
+                scope.spawn(|| {
+                    ready.wait();
+                    poll(&s, at(secs));
+                    done.send(()).unwrap();
+                });
+                scope.spawn(|| {
+                    ready.wait();
+                    s.set_manual_limit(percent).unwrap();
+                    done.send(()).unwrap();
+                });
+                ready.wait();
+                assert_eq!(
+                    completed.recv_timeout(Duration::from_millis(50)),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                );
+                assert_eq!(limits(), before);
+                drop(guard);
+            });
+            assert_eq!(s.cfg().battery.charge_limit, percent);
+            assert_eq!(limits(), (percent - 5, percent));
+            tick(secs + 5);
+            assert_eq!(limits(), (percent - 5, percent));
+            let rt = s.rt.lock().unwrap();
+            assert!(rt.arm.is_none() && rt.restore_retry.is_none());
+        };
+
+        // A manual charge limit cancels a restore even when the retry is due.
         fs::write(&clock, "tue 06:30").unwrap();
         s.full_by_tick(at(2300));
         assert_eq!(limits(), (95, 100));
@@ -1100,10 +1169,27 @@ mod tests {
         fail_write();
         s.full_by_tick(at(2300));
         writable();
-        f::set_charge_limit(65, 5).unwrap();
-        s.manual_limit_applied();
-        tick(2305);
-        assert_eq!(limits(), (60, 65), "manual limit clears pending restore retry");
+        assert!(s.set_manual_limit(10).is_err());
+        assert!(s.rt.lock().unwrap().restore_retry.is_some());
+        race_manual(Shared::charge_tick, 2305, 65);
+
+        // FullBy expires while the user changes the limit.
+        fs::write(&clock, "wed 06:30").unwrap();
+        s.full_by_tick(at(2400));
+        assert_eq!(limits(), (95, 100));
+        fs::write(&clock, "wed 09:30").unwrap();
+        race_manual(Shared::full_by_tick, 2410, 80);
+        assert!(!s.full_by_active());
+
+        // Race the restore after crossing below the current charge.
+        tick(4200);
+        assert_eq!(limits(), (50, 55));
+        race_manual(Shared::charge_tick, 4205, 78);
+
+        // The next rescue is due. A manual limit must cancel the old stall
+        // timer or supersede the temporary 55 % if the poll ran first.
+        assert!(s.rt.lock().unwrap().stall_since.is_some());
+        race_manual(Shared::charge_tick, 6000, 75);
 
         std::env::remove_var("TB323FU_SYSFS_ROOT");
         fs::remove_dir_all(root).unwrap();
