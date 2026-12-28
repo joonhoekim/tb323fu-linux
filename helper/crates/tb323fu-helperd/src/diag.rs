@@ -92,12 +92,20 @@ fn strip_ipv6(s: &str) -> String {
         if addr.ends_with(':') && !addr.ends_with("::") {
             addr = &addr[..addr.len() - 1];
         }
-        if addr.contains(':') && addr.parse::<Ipv6Addr>().is_ok() {
-            out.push_str("<ip>");
-            out.push_str(&part[addr.len()..]);
-        } else {
-            out.push_str(part);
+        // Try the whole address first, then a field such as src:2001:db8::1.
+        let valid = |s: &str| s.contains(':') && s.parse::<Ipv6Addr>().is_ok();
+        if !valid(addr) {
+            let Some((label, _)) = addr.split_once(':').filter(|(k, v)| {
+                k.starts_with(|c: char| c.is_ascii_alphabetic()) && valid(v)
+            }) else {
+                out.push_str(part);
+                continue;
+            };
+            out.push_str(label);
+            out.push(':');
         }
+        out.push_str("<ip>");
+        out.push_str(&part[addr.len()..]);
     }
     out
 }
@@ -109,12 +117,39 @@ fn ssid_range(line: &str, start: usize) -> std::ops::Range<usize> {
     if let Some(q @ ('\'' | '"')) = val.chars().next() {
         let mut it = val[1..].char_indices();
         while let Some((i, c)) = it.next() {
-            if c == '\\' && q == '"' { it.next(); } else if c == q { return from + 1..from + 1 + i; }
+            if c == '\\' {
+                it.next();
+            } else if c == q {
+                // In 'James' Phone' the apostrophe is followed by whitespace,
+                // but the next quote ends a word rather than starting a field.
+                let rest = it.as_str();
+                let closes_later = rest.split_once(q).is_some_and(|(before, _)| {
+                    !before.is_empty() && !before.ends_with([' ', '\t', '=', ':'])
+                });
+                if rest.is_empty() || rest.starts_with([',', ';', ')', ']'])
+                    || rest.starts_with(char::is_whitespace) && !closes_later
+                {
+                    return from + 1..from + 1 + i;
+                }
+            }
         }
         return from + 1..line.trim_end_matches(['\r', '\n']).len();
     }
-    let field = raw.split([',', ';', ')', ']', '\r', '\n']).next().unwrap();
-    let end = field.match_indices('=').find_map(|(i, _)| field[..i].rfind([' ', '\t'])).unwrap_or(field.len());
+    // Only a separate log field ends a bare name. Whitespace after SSID:
+    // may precede a name containing '=' or an empty name followed by freq=.
+    let text = if line[..start].ends_with('=') { raw } else { val };
+    let field = text.split([',', ';', ')', ']', '\r', '\n']).next().unwrap();
+    let mut end = 0;
+    for token in field.split_inclusive([' ', '\t']) {
+        if let Some((key, _)) = token.split_once('=') {
+            if end > 0 && matches!(key,
+                "freq" | "bssid" | "level" | "signal" | "id" | "flags" | "mode" | "key_mgmt" | "ssid" | "src" | "dst"
+            ) {
+                break;
+            }
+        }
+        end += token.len();
+    }
     from..from + field[..end].trim_matches([' ', '\t']).len()
 }
 
@@ -276,6 +311,32 @@ mod tests {
         assert_eq!(sanitize("user alice", &[("alice".into(), "<user>")]), "user <user>");
         assert_eq!(sanitize("with address 203.0.113.9.", &[]), "with address <ip>.");
         assert_eq!(sanitize("ver 1.2.3.4.5", &[]), "ver 1.2.3.4.5");
+    }
+
+    #[test]
+    fn strips_ipv6_after_a_label() {
+        let log = "src:2001:db8::1 dst:fe80::a%wlan0/64 via:::ffff:192.0.2.1. 12:34:56";
+        assert_eq!(sanitize(log, &[]), "src:<ip> dst:<ip>%wlan0/64 via:<ip>. 12:34:56");
+    }
+
+    #[test]
+    fn strips_ssids_containing_equals() {
+        let log = "SSID: Lab=East\nSSID:\tMy Lab=East Wing freq=2412\nssid=Lab=East, level=-32";
+        assert_eq!(sanitize(log, &[]), "SSID: <ssid>\nSSID:\t<ssid> freq=2412\nssid=<ssid>, level=-32");
+        assert_eq!(sanitize("ssid= Lab=East src=2001:db8::1", &[]), "ssid= <ssid> src=<ip>");
+    }
+
+    #[test]
+    fn strips_ssids_containing_quotes() {
+        let log = r#"SSID='Bob's Wi-Fi' freq=2412
+SSID='James' Phone' freq=5180
+NetworkManager[1]: (wifi) connection 'Bob\'s Lab' access point 'Lab=East'
+ESSID:"Lab \"East\"""#;
+        let want = r#"SSID='<ssid>' freq=2412
+SSID='<ssid>' freq=5180
+NetworkManager[1]: (wifi) connection '<ssid>' access point '<ssid>'
+ESSID:"<ssid>""#;
+        assert_eq!(sanitize(log, &[]), want);
     }
 
     #[test]
