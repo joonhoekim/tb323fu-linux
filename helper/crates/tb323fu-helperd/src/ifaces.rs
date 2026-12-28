@@ -218,16 +218,7 @@ impl Battery {
     async fn set_charge_limit(&self, percent: u32, #[zbus(header)] hdr: Header<'_>, #[zbus(connection)] conn: &zbus::Connection,
         #[zbus(signal_emitter)] em: SignalEmitter<'_>) -> fdo::Result<()> {
         polkit::check(conn, &hdr, "charge-limit", self.0.no_polkit).await?;
-        self.0.full_by_end(false);
-        f::set_charge_limit(percent, self.0.cfg().battery.recharge_gap).map_err(invalid)?;
-        self.0.restore_charge_current();
-        self.0.update(|c| {
-            c.battery.charge_limit = percent;
-            c.battery.bypass = false;
-            c.battery.saved_limit = None;
-            c.thermal.bypass_auto = false;
-            c.thermal.bypass_declined = true;
-        });
+        self.0.set_manual_limit(percent).map_err(invalid)?;
         invalidate(&em, Self::IFACE, Self::PROPS).await;
         Ok(())
     }
@@ -238,10 +229,6 @@ impl Battery {
         #[zbus(signal_emitter)] em: SignalEmitter<'_>) -> fdo::Result<()> {
         polkit::check(conn, &hdr, "charge-limit", self.0.no_polkit).await?;
         self.0.set_bypass(on).map_err(failed)?;
-        self.0.update(|c| {
-            c.thermal.bypass_auto = false;
-            c.thermal.bypass_declined = !on;
-        });
         invalidate(&em, Self::IFACE, Self::PROPS).await;
         Ok(())
     }
@@ -256,13 +243,16 @@ impl Battery {
         if method == "current" && f::charge_current().is_none() {
             return Err(invalid("this kernel has no charge current limit (series patch 0132)".into()));
         }
-        let running = self.0.cfg().battery.bypass;
-        if running {
-            self.0.set_bypass(false).map_err(failed)?;
-        }
-        self.0.update(|c| c.battery.bypass_method = method);
-        if running {
-            self.0.set_bypass(true).map_err(failed)?;
+        {
+            let _charge = self.0.charge_lock.lock().unwrap();
+            let running = self.0.cfg().battery.bypass;
+            if running {
+                self.0.set_bypass_locked(false).map_err(failed)?;
+            }
+            self.0.update(|c| c.battery.bypass_method = method);
+            if running {
+                self.0.set_bypass_locked(true).map_err(failed)?;
+            }
         }
         invalidate(&em, Self::IFACE, Self::PROPS).await;
         Ok(())
@@ -275,11 +265,14 @@ impl Battery {
         if !f::BYPASS_CURRENT_RANGE.contains(&ma) {
             return Err(invalid("bypass current must be 50..1000 mA".into()));
         }
-        let c = self.0.cfg().battery;
-        if c.bypass && c.saved_current_ua.is_some() {
-            f::set_charge_current(ma * 1000).map_err(failed)?;
+        {
+            let _charge = self.0.charge_lock.lock().unwrap();
+            let c = self.0.cfg().battery;
+            if c.bypass && c.saved_current_ua.is_some() {
+                f::set_charge_current(ma * 1000).map_err(failed)?;
+            }
+            self.0.update(|c| c.battery.bypass_current_ma = ma);
         }
-        self.0.update(|c| c.battery.bypass_current_ma = ma);
         invalidate(&em, Self::IFACE, Self::PROPS).await;
         Ok(())
     }
@@ -287,7 +280,10 @@ impl Battery {
     async fn set_stall_rescue(&self, on: bool, #[zbus(header)] hdr: Header<'_>, #[zbus(connection)] conn: &zbus::Connection,
         #[zbus(signal_emitter)] em: SignalEmitter<'_>) -> fdo::Result<()> {
         polkit::check(conn, &hdr, "charge-limit", self.0.no_polkit).await?;
-        self.0.update(|c| c.battery.stall_rescue = on);
+        {
+            let _charge = self.0.charge_lock.lock().unwrap();
+            self.0.update(|c| c.battery.stall_rescue = on);
+        }
         invalidate(&em, Self::IFACE, Self::PROPS).await;
         Ok(())
     }
@@ -299,10 +295,13 @@ impl Battery {
         if !f::RECHARGE_GAP_RANGE.contains(&percent) {
             return Err(invalid("recharge gap must be 3..20 %".into()));
         }
-        let c = self.0.cfg().battery;
-        let end = f::battery_info().map(|i| i.charge_limit).unwrap_or(c.charge_limit);
-        f::set_charge_limit(end, percent).map_err(failed)?;
-        self.0.update(|c| c.battery.recharge_gap = percent);
+        {
+            let _charge = self.0.charge_lock.lock().unwrap();
+            let c = self.0.cfg().battery;
+            let end = f::battery_info().map(|i| i.charge_limit).unwrap_or(c.charge_limit);
+            f::set_charge_limit(end, percent).map_err(failed)?;
+            self.0.update(|c| c.battery.recharge_gap = percent);
+        }
         invalidate(&em, Self::IFACE, Self::PROPS).await;
         Ok(())
     }
@@ -318,12 +317,16 @@ impl Battery {
         let mut days = days;
         days.sort_by_key(|d| tb323fu_helper_core::schedule::DAYS.iter().position(|x| x == d));
         days.dedup();
-        self.0.full_by_end(true);
-        self.0.update(|c| {
-            c.battery.full_by = time.clone();
-            c.battery.full_by_days = days.clone();
-        });
-        self.0.full_by_tick();
+        {
+            let _charge = self.0.charge_lock.lock().unwrap();
+            let now = std::time::Instant::now();
+            self.0.full_by_end_locked(true, now);
+            self.0.update(|c| {
+                c.battery.full_by = time;
+                c.battery.full_by_days = days;
+            });
+            self.0.full_by_tick_locked(now);
+        }
         invalidate(&em, Self::IFACE, Self::PROPS).await;
         Ok(())
     }
@@ -1299,16 +1302,18 @@ impl Thermal {
     async fn set_performance_bypass(&self, on: bool, #[zbus(header)] hdr: Header<'_>, #[zbus(connection)] conn: &zbus::Connection,
         #[zbus(signal_emitter)] em: SignalEmitter<'_>) -> fdo::Result<()> {
         polkit::check(conn, &hdr, "thermal", self.0.no_polkit).await?;
-        let auto = self.0.cfg().thermal.bypass_auto;
-        if !on && auto {
-            self.0.set_bypass(false).map_err(failed)?;
-        }
-        self.0.update(|c| {
-            c.thermal.performance_bypass = on;
-            if !on {
-                c.thermal.bypass_auto = false;
+        {
+            let _charge = self.0.charge_lock.lock().unwrap();
+            if !on && self.0.cfg().thermal.bypass_auto {
+                self.0.set_bypass_locked(false).map_err(failed)?;
             }
-        });
+            self.0.update(|c| {
+                c.thermal.performance_bypass = on;
+                if !on {
+                    c.thermal.bypass_auto = false;
+                }
+            });
+        }
         self.0.thermal_tick(conn, false).await;
         invalidate(&em, Self::IFACE, Self::PROPS).await;
         Ok(())
