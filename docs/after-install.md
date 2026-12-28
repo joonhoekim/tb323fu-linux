@@ -13,6 +13,12 @@ fill the partition). Boot times per system: [Distributions](distros.md). GNOME l
 (Android keeps the real time where Linux cannot read it); it sets itself once the network is up. The time zone comes
 from the PC you built on. A Wi-Fi icon with `?` means the internet check failed; it usually clears within a minute.
 
+If a dual-band network drops every few seconds, check whether the disconnects coincide with roaming
+between bands and `ath12k` messages about a failed transmit queue flush. In
+[#106](https://github.com/joonhoekim/tb323fu-linux/discussions/106), setting the NetworkManager profile's
+`802-11-wireless.bssid` to one access point stopped the drops. This also disables roaming for that
+profile. Clear the BSSID to allow roaming again.
+
 In GNOME's Terminal:
 
 ```sh

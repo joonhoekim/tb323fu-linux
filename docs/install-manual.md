@@ -434,6 +434,15 @@ sgdisk -d $P -n $P:$S:+128G -t $P:$T -u $P:$G -c $P:userdata $D
 R=$((P+1))                            # must be a free entry (it was on the dev unit)
 sgdisk -n $R:0:0 -t $R:8300 -c $R:baldur-root $D
 partprobe $D; sgdisk -p $D            # check before going on
+```
+
+Before clearing anything, check the new partition's alignment with
+`lsblk -o NAME,PARTLABEL,START,ALIGNMENT,OPT-IO "$D"`. The new `baldur-root` should show
+zero for `ALIGNMENT`. In [#106](https://github.com/joonhoekim/tb323fu-linux/discussions/106),
+the next 512 KiB boundary left a 352 KiB gap after `userdata`. Use the values for your device.
+Keep the original start sector of `userdata` unchanged.
+
+```sh
 
 # 4. clear userdata and metadata (this is the factory reset)
 U=/dev/disk/by-partlabel/userdata; M=/dev/disk/by-partlabel/metadata

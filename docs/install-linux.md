@@ -4,7 +4,8 @@ The same path as on Windows ([Installing Linux](install.md)): root the tablet, t
 Ubuntu with GNOME on the microSD card. On Linux the tools are installed differently and the script uses your own `adb`.
 
 > **Status: verified up to the first start** ([labels](hardware-status.md#evidence-labels)) from NixOS unstable (x86-64), with the script in an Ubuntu 26.04 container ([NixOS](#nixos)).[^tested]
-> A Debian, Ubuntu, Arch or Fedora PC, rooting with LTBox and the `edl` recovery tool are **untested** from Linux; those steps follow their own documentation.
+> [An Arch/Omarchy host report](https://github.com/joonhoekim/tb323fu-linux/discussions/106) covers LTBox, an EDL backup and an Arch Linux ARM root on microSD. See the mount namespace note below.
+> Debian, Ubuntu and Fedora hosts remain untested here.
 > If something does not match, stop and open an issue.
 
 ## 1. Tools for rooting
@@ -51,6 +52,17 @@ The steps, what they ask and how long they take: [What the script asks](install.
   `qemu-user-static-aarch64`. On an arm64 PC nothing is needed and the build is faster.
 - **adb** is the system's (`ADB=/path/to/adb` to pick another); there is no wrapper as under WSL.
 - `sudo` is used for the packages, the loop-mounted image and the build.
+
+If the installer reports `root.img is still in use`, another service may still have the image mounted
+in its own mount namespace. On an Arch/Omarchy PC, the reporter in
+[#106](https://github.com/joonhoekim/tb323fu-linux/discussions/106) avoided this by starting the installer
+in a private mount namespace. Once the previous image is no longer mounted, run the following from
+the checkout with the same installer options and working directory as before. Pass any installer
+environment variables after `env`.
+
+```sh
+sudo unshare --mount --propagation private -- sudo -u "$USER" env bash tools/install/install.sh rootfs
+```
 
 ## 4. Recovery tools
 
