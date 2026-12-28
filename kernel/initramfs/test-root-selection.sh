@@ -33,8 +33,7 @@ section() {
 		-e 's#/tmp/#$T/tmp/#g' \
 		-e 's#c 64 /etc/android-boot#c 64 $T/etc/android-boot#g' \
 		-e 's#/dev/tty1#/dev/null#g' \
-		-e 's#/proc/version#$T/proc/version#g' \
-		-e 's#/proc/sys/vm/drop_caches#$T/drop_caches#g' \
+		-e 's|/proc/|$T/proc/|g' \
 		-e 's#kill -\(TERM\|KILL\) -1#: &#' \
 		-e 's#exec switch_root#exec $T/bin/switch_root#'
 }
@@ -47,8 +46,8 @@ grep -q '^# >>> root selection' "$INIT" && grep -q '^# <<< root selection' "$INI
 # new case: a fresh tree
 setup() {
 	M=
-	T=$(mktemp -d /tmp/tb323fu-rootsel.XXXXXX)
-	mkdir -p "$T/sys/class/block" "$T/disk" "$T/bin" "$T/tmp" "$T/etc" "$T/proc"
+	T=$(mktemp -d "${TMPDIR:-/tmp}/tb323fu-rootsel.XXXXXX") || exit 1
+	mkdir -p "$T/sys/class/block" "$T/disk" "$T/bin" "$T/tmp" "$T/etc" "$T/proc/sys/vm"
 	echo "Linux version 7.3.0-rc4-tb323fu-t99 (u@h) (clang) #1 SMP" > "$T/proc/version"
 	# stubs (mount understands what init does with it)
 	cat > "$T/bin/mount" <<EOF
@@ -56,7 +55,7 @@ setup() {
 T=$T
 # the modules image: log where it goes (\$T/movefail: the move fails)
 [ "\$1" = --move ] && [ "\$2" = "\$T/modimg" ] && { echo "MOVE \${3#\$T}" >> "\$T/log"; [ ! -e "\$T/movefail" ]; exit; }
-case " \$* " in *" --move "*|*remount*) exit 0 ;; esac
+case " \$* " in *" --move "*) exit 0 ;; *remount*) [ ! -e "\$T/remountfail" ]; exit ;; esac
 eval dir=\\\${\$#}; eval dev=\\\${\$((\$# - 1))}
 n=\${dev#/dev/}
 [ -d "\$T/disk/\$n" ] && [ ! -e "\$T/disk/\$n.nomount" ] || exit 32
@@ -79,7 +78,6 @@ EOF
 	printf '#!/bin/sh\nexit 1\n' > "$T/bin/chroot"
 	for s in kill sync usleep; do printf '#!/bin/sh\nexit 0\n' > "$T/bin/$s"; done
 	chmod +x "$T/bin/"*
-	: > "$T/log"
 }
 # part DEV NAME [init] [nomount] [noro]: a partition with a disk behind it (noro: only read-only mounts fail)
 part() {
@@ -98,6 +96,7 @@ part() {
 file() { mkdir -p "$(dirname "$T/disk/$1/$2")"; printf '%s\n' "$3" > "$T/disk/$1/$2"; }
 
 run() { # SHELL
+	: > "$T/log"
 	{
 		echo "T=$T"
 		echo 'say() { echo "SAY $*" >> $T/log; }'
@@ -115,8 +114,10 @@ run() { # SHELL
 	p=$T/bin:$PATH
 	case $1 in
 	busybox*)
-		mkdir -p "$T/bb"
-		for a in $(busybox --list); do [ -e "$T/bin/$a" ] || ln -s "$(command -v busybox)" "$T/bb/$a"; done
+		if [ ! -d "$T/bb" ]; then
+			mkdir "$T/bb"
+			for a in $(busybox --list); do [ -e "$T/bin/$a" ] || ln -s "$(command -v busybox)" "$T/bb/$a"; done
+		fi
 		p=$T/bin:$T/bb:$PATH ;;
 	esac
 	PATH=$p $1 "$T/run.sh" > "$T/out" 2>&1
@@ -251,16 +252,22 @@ V28="Linux version 7.3.0-rc4-tb323fu-t28 (u@h) (clang) #1 SMP PREEMPT Thu Oct 2"
 trialsetup() {
 	setup; part sda17 baldur-root init; part sda5 boot_a
 	mkdir -p "$T/dev"; printf 'T28-IMAGE' > "$T/dev/sda5"
-	mkdir -p "$T/disk/sda17/var/lib/tb323fu"
-	printf 'T27-GOOD-IMAGE' > "$T/disk/sda17/var/lib/tb323fu/linux-good.img"
+	S=$T/disk/sda17/var/lib/tb323fu
+	mkdir -p "$S"
+	printf 'T27-GOOD-IMAGE' > "$S/linux-good.img"
 	gs=${2:-$(printf 'T27-GOOD-IMAGE' | sha256sum | cut -c1-64)}
 	ts=$(printf 'T28-IMAGE' | sha256sum | cut -c1-64)
 	printf '%s\n' "good=7.3.0-rc4-tb323fu-t27" "good_sha256=$gs" "good_version=$V27" "trial=7.3.0-rc4-tb323fu-t28" \
 		"trial_sha256=$ts" "trial_version=$V28" "trial_serial=28" "trial_channel=stable" "tries=$1" "max=2" \
-		> "$T/disk/sda17/var/lib/tb323fu/kernel-state"
+		> "$S/kernel-state"
+	cp "$S/kernel-state" "$T/before"
 	echo "$V28" > "$T/proc/version"
 }
-kstate() { sed -n "s/^$1=//p" "$T/disk/sda17/var/lib/tb323fu/kernel-state"; }
+kstate() { sed -n "s/^$1=//p" "$S/kernel-state"; }
+expect_pending() {
+	cmp -s "$T/before" "$S/kernel-state" && ! grep -q '^REBOOT' "$T/log" &&
+		ok "  trial record unchanged, no reboot" || bad "  lost trial or rebooted"
+}
 
 trialsetup 0; run "$SH"
 [ "$(kstate tries)" = 1 ] && ok "trial: first start counted (tries 1)" || bad "trial: tries '$(kstate tries)'"
@@ -268,19 +275,39 @@ expect_log "^SAY  kernel 7.3.0-rc4-tb323fu-t28 on trial: start 1 of 2 (kept once
 expect_switch sda17 default "  boots on"
 rm -rf "$T"
 
-trialsetup 1; sed -i 's/^trial_channel=.*/trial_channel=testing/' "$T/disk/sda17/var/lib/tb323fu/kernel-state"; run "$SH"
+trialsetup 1; sed -i 's/^trial_channel=.*/trial_channel=testing/' "$S/kernel-state"; run "$SH"
 [ "$(kstate tries)" = 2 ] && ok "trial: second start counted (testing channel)" || bad "trial: tries '$(kstate tries)'"
 expect_log "start 2 of 2 (kept when you press Keep)" "  said so (Keep)"
 rm -rf "$T"
 
-trialsetup 0; printf '%s\n' trial_channel=local trial_keep=1 trial_label=mine >> "$T/disk/sda17/var/lib/tb323fu/kernel-state"; run "$SH"
+# Boot another root repeatedly without confirming the local build. The helper
+# omits tries when it is zero; only the state root holds the counter.
+trialsetup 0; part sda6 boot_b; printf 'ANDROID' > "$T/dev/sda6"
+part mmcblk0p1 tb323fu-ubuntu init; file sda17 etc/tb323fu/boot-default tb323fu-ubuntu
+sed -i -e '/^tries=/d' -e 's/^trial_channel=.*/trial_channel=local/' "$S/kernel-state"
+printf '%s\n' trial_keep=1 trial_label=mine >> "$S/kernel-state"
+run "$SH"
 [ "$(kstate tries)" = 1 ] && ok "trial: a local file (trial_keep=1) counted" || bad "trial: local tries '$(kstate tries)'"
 expect_log "start 1 of 2 (kept when you press Keep)" "  said so (Keep)"
+expect_switch mmcblk0p1 boot-default "  first unconfirmed boot"
+run "$SH"
+[ "$(kstate tries)" = 2 ] && [ "$(cat "$T/dev/sda5")" = T28-IMAGE ] && ok "  second start still tries the local image" || bad "  second start"
+expect_switch mmcblk0p1 boot-default "  second unconfirmed boot"
+run "$SH"
+cmp -s "$T/dev/sda5" "$S/linux-good.img" && [ "$(cat "$T/dev/sda6")" = ANDROID ] && [ -z "$(switched)" ] &&
+	ok "  third start restores only boot_a and skips switch_root" || bad "  third start"
+expect_log '^REBOOT' "  restarts after restoring boot_a"
+[ "$(kstate failed_sha256)" = "$ts" ] && ! grep -Eq '^(trial[^=]*|tries)=' "$S/kernel-state" &&
+	ok "  failed build recorded, all trial keys cleared" || bad "  stale trial keys"
+echo "$V27" > "$T/proc/version"; run "$SH"
+expect_switch mmcblk0p1 boot-default "  recovered kernel honours the selected root"
+[ "$(kstate failed)" = 7.3.0-rc4-tb323fu-t28 ] && [ -z "$(kstate tries)" ] && ! grep -q '^REBOOT' "$T/log" &&
+	ok "  failure retained without another restart" || bad "  state after recovery"
 rm -rf "$T"
 
 trialsetup 2; run "$SH"
 [ "$(cat "$T/dev/sda5")" = T27-GOOD-IMAGE ] && ok "trial: third start: linux-good.img back in boot_a" || bad "trial: boot_a = '$(cat "$T/dev/sda5")'"
-[ "$(kstate failed)" = 7.3.0-rc4-tb323fu-t28 ] && [ -z "$(kstate trial)" ] && [ -z "$(kstate tries)" ] && [ -z "$(kstate trial_channel)" ] && ok "  failed= recorded, trial cleared" || bad "  state: $(cat "$T/disk/sda17/var/lib/tb323fu/kernel-state")"
+[ "$(kstate failed)" = 7.3.0-rc4-tb323fu-t28 ] && [ -z "$(kstate trial)" ] && [ -z "$(kstate tries)" ] && [ -z "$(kstate trial_channel)" ] && ok "  failed= recorded, trial cleared" || bad "  state: $(cat "$S/kernel-state")"
 [ "$(kstate failed_sha256)" = "$(printf 'T28-IMAGE' | sha256sum | cut -c1-64)" ] && ok "  failed_sha256" || bad "  failed_sha256"
 [ "$(kstate good)" = 7.3.0-rc4-tb323fu-t27 ] && ok "  good kept" || bad "  good lost"
 expect_log "^REBOOT" "  restarted"
@@ -290,13 +317,27 @@ rm -rf "$T"
 trialsetup 2 "$(printf 'c%.0s' $(seq 64))"; run "$SH"
 [ "$(cat "$T/dev/sda5")" = T28-IMAGE ] && ok "trial: linux-good.img not matching its record: not written" || bad "trial: wrote a bad linux-good"
 expect_log "does not match its record" "  said so"
+expect_pending
 expect_switch sda17 default "  boots the trial kernel on"
 rm -rf "$T"
 
 trialsetup 2; rm "$T/dev/sda5"; mkdir "$T/dev/sda5"; run "$SH"
 expect_log "does not read back as linux-good.img" "trial: boot_a write fails: said so"
 expect_log "^SAY  staying in the initramfs" "  stays in the initramfs"
+expect_pending
 [ -z "$(switched)" ] && ok "  no switch" || bad "  switched to $(switched)"
+rm -rf "$T"
+
+trialsetup 2; : > "$T/remountfail"; run "$SH"
+expect_log 'state root is not writable, start not counted' "trial: read-only state root at the retry limit"
+expect_pending
+[ "$(cat "$T/dev/sda5")" = T28-IMAGE ] && ok "  boot_a untouched" || bad "  boot_a changed"
+expect_switch sda17 default "  boots on"
+rm -rf "$T"
+
+trialsetup 2; echo "$V28 other build" > "$T/proc/version"; echo 7.3.0-rc4-tb323fu-t28 > "$T/uname"; run "$SH"
+expect_switch sda17 default "trial: same release, different build at the retry limit"
+expect_pending
 rm -rf "$T"
 
 trialsetup 0; echo "$V27" > "$T/proc/version"; run "$SH"
@@ -308,12 +349,13 @@ trialsetup 0; echo "gpio101 : in  low" > "$T/gpio"; run "$SH"
 expect_log "volume-up held, this start is not counted" "  said so"
 rm -rf "$T"
 
-trialsetup 0; sed -i '/^trial_version=/d' "$T/disk/sda17/var/lib/tb323fu/kernel-state"; echo 7.3.0-rc4-tb323fu-t28 > "$T/uname"; run "$SH"
+trialsetup 0; sed -i '/^trial_version=/d' "$S/kernel-state"; echo 7.3.0-rc4-tb323fu-t28 > "$T/uname"; run "$SH"
 [ "$(kstate tries)" = 1 ] && ok "trial: no trial_version: matched by uname -r" || bad "trial: uname match"
 rm -rf "$T"
 
-trialsetup 2; rm "$T/disk/sda17/var/lib/tb323fu/linux-good.img"; run "$SH"
+trialsetup 2; rm "$S/linux-good.img"; run "$SH"
 expect_log "no linux-good.img to go back to" "trial: no linux-good.img: said so"
+expect_pending
 expect_switch sda17 default "  boots on"
 rm -rf "$T"
 
@@ -385,7 +427,8 @@ done
 # by modules.dep -- dependencies first, in reverse order of the list
 for SH in "$@"; do
 echo "== $SH: modload"
-T=$(mktemp -d /tmp/tb323fu-modload.XXXXXX); mkdir -p "$T/m"
+T=$(mktemp -d "${TMPDIR:-/tmp}/tb323fu-modload.XXXXXX") || exit 1
+mkdir -p "$T/m"
 d=kernel/drivers
 cat > "$T/m/modules.dep" <<EOF
 $d/remoteproc/qcom_q6v5_pas.ko: $d/remoteproc/qcom_q6v5.ko $d/remoteproc/qcom_sysmon.ko $d/remoteproc/qcom_common.ko $d/soc/qcom/qcom_pil_info.ko
@@ -411,7 +454,8 @@ echo "== $SH: usb shell"
 grep -q '^# >>> usb shell' "$INIT" && grep -q '^# <<< usb shell' "$INIT" || { bad "no usb shell markers in $INIT"; continue; }
 for c in "0||release image" "1|marker|development image (-u)" "1||tb323fu.usbshell=1|release image, usbshell=1" 	"0|marker|tb323fu.usbshell=0|development image, usbshell=0" "0||xtb323fu.usbshell=1|a longer word is not the knob" 	"1||baldur.end=hold tb323fu.usbshell=1|knob last on the line"; do
 	want=${c%%|*}; r=${c#*|}; mk=${r%%|*}; r=${r#*|}; cl=${r%|*}; [ "$cl" = "$r" ] && cl=; desc=${r##*|}
-	T=$(mktemp -d /tmp/tb323fu-usbshell.XXXXXX); mkdir -p "$T/etc"
+	T=$(mktemp -d "${TMPDIR:-/tmp}/tb323fu-usbshell.XXXXXX") || exit 1
+	mkdir -p "$T/etc"
 	[ -n "$mk" ] && : > "$T/etc/usb-shell"
 	echo "console=tty1 $cl" > "$T/cmdline"
 	{ sed -n '/^# >>> usb shell/,/^# <<< usb shell/p' "$INIT" | sed -e "s#/etc/usb-shell#$T/etc/usb-shell#" -e "s#/proc/cmdline#$T/cmdline#"

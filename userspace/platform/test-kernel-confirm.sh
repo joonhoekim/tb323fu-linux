@@ -27,8 +27,8 @@ bootimg() {
 }
 sha() { sha256sum "$1" | cut -c1-64; }
 setup() { # RUNNING_VERSION
-	T=$(mktemp -d /tmp/tb323fu-confirm.XXXXXX)
-	mkdir -p "$T/sys/class/block/sda5" "$T/sys/class/block/sda17" "$T/dev" "$T/proc/sys/kernel" "$T/var/lib/tb323fu" "$T/bin"
+	T=$(mktemp -d "${TMPDIR:-/tmp}/tb323fu-confirm.XXXXXX") || exit 1
+	mkdir -p "$T/sys/class/block/sda5" "$T/sys/class/block/sda17" "$T/dev" "$T/proc/sys/kernel" "$T/var/lib/tb323fu"
 	printf 'DEVNAME=sda5\nPARTNAME=boot_a\n' > "$T/sys/class/block/sda5/uevent"
 	printf 'DEVNAME=sda17\nPARTNAME=baldur-root\n' > "$T/sys/class/block/sda17/uevent"
 	echo "$1" > "$T/proc/version"
@@ -37,7 +37,20 @@ setup() { # RUNNING_VERSION
 }
 state() { printf '%s\n' "$@" > "$S/kernel-state"; }
 kget() { sed -n "s/^$1=//p" "$S/kernel-state"; }
-run() { TB323FU_ROOT=$T TB323FU_CURRENT_ROOT=baldur-root PATH=$T/bin:$PATH $SH "$C" > "$T/out" 2>&1; echo $? > "$T/rc"; }
+# Functions take precedence over busybox applets as well as the host binaries.
+run() {
+	TB323FU_ROOT=$T TB323FU_CURRENT_ROOT=${current:-baldur-root} TB323FU_CONFIRM_DELAY=0 $SH -c '
+		sync() { :; }
+		busctl() { echo "$*" >> "$TB323FU_ROOT/refresh"; }
+		mount() {
+			echo "mount $*" >> "$TB323FU_ROOT/mounts"
+			[ -d "$TB323FU_ROOT/stateroot" ] && rmdir "$4" && ln -s "$TB323FU_ROOT/stateroot" "$4"
+		}
+		umount() { rm -f "$1" && echo "umount $*" >> "$TB323FU_ROOT/mounts"; }
+		. "$0"
+	' "$C" "$@" > "$T/out" 2>&1
+	echo $? > "$T/rc"
+}
 said() { grep -q -- "$1" "$T/out" && ok "  said: $1" || { bad "  no '$1'"; sed 's/^/        /' "$T/out"; }; }
 
 for SH in "$@"; do
@@ -47,13 +60,14 @@ setup "$V28"; bootimg "$T/dev/sda5" "$V28"; a=$(sha "$T/dev/sda5")
 printf old > "$S/linux-good.img"
 state good=7.3.0-rc4-tb323fu-t27 good_sha256=x "good_version=$V27" good_serial=27 trial=7.3.0-rc4-tb323fu-t28 \
 	"trial_sha256=$a" "trial_version=$V28" trial_serial=28 trial_channel=stable tries=1 max=2 failed=7.3.0-rc4-tb323fu-t28 failed_seen=7.3.0-rc4-tb323fu-t28
-run
+run --boot
 [ "$(kget good)" = 7.3.0-rc4-tb323fu-t28 ] && [ "$(kget good_sha256)" = "$a" ] && [ "$(kget good_serial)" = 28 ] && [ "$(kget good_version)" = "$V28" ] &&
 	ok "stable trial running: confirmed" || { bad "stable trial: $(cat "$S/kernel-state")"; cat "$T/out"; }
 [ -z "$(kget trial)$(kget tries)$(kget trial_sha256)$(kget trial_channel)" ] && ok "  trial cleared" || bad "  trial left: $(cat "$S/kernel-state")"
 [ -z "$(kget failed)$(kget failed_seen)" ] && ok "  failed= (and failed_seen=) for the same release cleared" || bad "  failed kept"
 [ "$(sha "$S/linux-good.img")" = "$a" ] && [ "$(cat "$S/linux-good.img.sha256")" = "$a" ] && ok "  linux-good.img = boot_a" || bad "  linux-good.img"
 [ "$(kget max)" = 2 ] && ok "  max kept" || bad "  max lost"
+grep -q 'Kernel Refresh$' "$T/refresh" && ok "  helper notified after confirmation" || bad "  no helper refresh"
 rm -rf "$T"
 
 setup "$V28"; bootimg "$T/dev/sda5" "$V28"; a=$(sha "$T/dev/sda5")
@@ -77,6 +91,25 @@ setup "$V28"; bootimg "$T/dev/sda5" "$V28"
 state good=7.3.0-rc4-tb323fu-t27 trial=7.3.0-rc4-tb323fu-t28 "trial_sha256=$(printf 'e%.0s' $(seq 64))" "trial_version=$V28" trial_channel=stable tries=1
 run; [ "$(kget trial)" = 7.3.0-rc4-tb323fu-t28 ] && [ "$(cat "$T/rc")" = 1 ] && ok "boot_a changed under the trial: not confirmed (exit 1)" || bad "confirmed a changed boot_a"
 said "no longer holds the trial image"
+rm -rf "$T"
+
+# Saving the trial fails: keep the old fallback and retry the same record later.
+setup "$V28"; bootimg "$T/dev/sda5" "$V28"; a=$(sha "$T/dev/sda5")
+bootimg "$S/linux-good.img" "$V27"; old=$(sha "$S/linux-good.img")
+echo "$old" > "$S/linux-good.img.sha256"
+state good=7.3.0-rc4-tb323fu-t27 "good_sha256=$old" "good_version=$V27" trial=7.3.0-rc4-tb323fu-t28 \
+	"trial_sha256=$a" "trial_version=$V28" trial_channel=stable tries=2 max=2
+cp "$S/kernel-state" "$T/before"
+mkdir "$S/linux-good.img.tmp"
+run --boot
+[ "$(cat "$T/rc")" = 1 ] && cmp -s "$T/before" "$S/kernel-state" && [ ! -e "$T/refresh" ] &&
+	ok "save failed: trial still pending, no helper refresh" || { bad "save failed: state or refresh"; cat "$T/out"; }
+said "could not save linux-good.img"
+[ "$(sha "$S/linux-good.img")" = "$old" ] && [ "$(cat "$S/linux-good.img.sha256")" = "$old" ] &&
+	ok "  previous good image and checksum retained" || bad "  lost previous good image"
+rmdir "$S/linux-good.img.tmp"; run --boot
+[ "$(cat "$T/rc")" = 0 ] && [ -z "$(kget trial)$(kget tries)" ] && [ "$(kget good_sha256)" = "$a" ] && cmp -s "$T/dev/sda5" "$S/linux-good.img" &&
+	ok "  retry saves and confirms the trial" || { bad "  retry"; cat "$T/out"; }
 rm -rf "$T"
 
 setup "$V27"; bootimg "$T/dev/sda5" "$V28"; a=$(sha "$T/dev/sda5")
@@ -111,16 +144,21 @@ cp "$S/kernel-state" "$T/before"
 run; cmp -s "$T/before" "$S/kernel-state" && [ ! -s "$T/out" ] && ok "already the good kernel: nothing to do, quietly" || { bad "changed a confirmed state"; cat "$T/out"; }
 rm -rf "$T"
 
-# running from another root: the state root is mounted (stub) for the change
+# Running from another root: never save to the current root when the state root is unavailable.
 setup "$V28"; bootimg "$T/dev/sda5" "$V28"; a=$(sha "$T/dev/sda5")
-mkdir -p "$T/sys/class/block/mmcblk0p2" "$T/stateroot/var/lib/tb323fu"
+mkdir -p "$T/sys/class/block/mmcblk0p2"
 printf 'DEVNAME=mmcblk0p2\nPARTNAME=tb323fu-ubuntu\n' > "$T/sys/class/block/mmcblk0p2/uevent"
+current=tb323fu-ubuntu run
+[ "$(cat "$T/rc")" = 1 ] && [ ! -e "$S/kernel-state" ] && [ ! -e "$S/linux-good.img" ] && [ ! -e "$T/refresh" ] &&
+	ok "another root: mount failure leaves the current root alone" || bad "confirmed without the state root"
+said "cannot mount the state root baldur-root"
+mkdir -p "$T/stateroot/var/lib/tb323fu"
 printf '%s\n' "trial=7.3.0-rc4-tb323fu-t28" "trial_sha256=$a" "trial_version=$V28" trial_channel=stable > "$T/stateroot/var/lib/tb323fu/kernel-state"
-printf '#!/bin/sh\nfor a; do d=$a; done; rmdir "$d"; ln -s %s/stateroot "$d"; echo "mount $*" >> %s/mounts\n' "$T" "$T" > "$T/bin/mount"
-printf '#!/bin/sh\nrm -f "$1"; echo "umount $1" >> %s/mounts\n' "$T" > "$T/bin/umount"
-chmod +x "$T/bin/mount" "$T/bin/umount"
-TB323FU_ROOT=$T TB323FU_CURRENT_ROOT=tb323fu-ubuntu PATH=$T/bin:$PATH $SH "$C" > "$T/out" 2>&1
-grep -q "mount -t ext4 $T/dev/sda17 $T/run/tb323fu/confirm-state" "$T/mounts" && grep -q umount "$T/mounts" && ok "another root: the state root is mounted and unmounted" || { bad "state root mount"; cat "$T/mounts" "$T/out"; }
+: > "$T/mounts"
+current=tb323fu-ubuntu run
+at=$T/run/tb323fu/confirm-state
+[ "$(cat "$T/rc")" = 0 ] && printf '%s\n' "mount -t ext4 $T/dev/sda17 $at" "umount $at" | cmp -s - "$T/mounts" &&
+	ok "another root: the state root is mounted and unmounted" || { bad "state root mount (exit $(cat "$T/rc"))"; cat "$T/mounts" "$T/out"; }
 [ "$(sed -n 's/^good=//p' "$T/stateroot/var/lib/tb323fu/kernel-state")" = 7.3.0-rc4-tb323fu-t28 ] && [ -e "$T/stateroot/var/lib/tb323fu/linux-good.img" ] &&
 	ok "  confirmed on the state root" || bad "  not confirmed on the state root"
 rm -rf "$T"
