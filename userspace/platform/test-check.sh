@@ -14,7 +14,12 @@ systemctl() {
 	cat units
 }
 uname() { echo "${RELEASE:-7.3.0-tb323fu-t72}"; }
-df() { [ -e df-down ] && return 1; echo header; echo disk 0 0 "${FREE:-4194304}"; }
+df() {
+	[ -e df-down ] && return 1
+	echo header
+	echo disk 0 0 "${FREE:-4194304}"
+	[ ! -e df-late-error ]
+}
 EOF
 printf '%s\n' '#!/bin/sh' 'exit 1' > tb323fu-ctl
 chmod +x tb323fu-ctl
@@ -106,6 +111,10 @@ run 0
 expect '^SKIP units '
 expect '^SKIP disk '
 rm bus-down df-down
+touch df-late-error
+run 0
+expect '^SKIP disk '
+rm df-late-error
 printf '%s\n' 'foo.service failed' 'bar@private-instance.service failed' 'private-name.mount failed' > units
 run 0 --markdown
 expect '^WARN units +failed: foo.service bar@\*\.service \(1 other\)$'

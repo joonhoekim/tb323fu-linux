@@ -86,7 +86,8 @@ case $dsp in
 '') row FAIL dsp "no adsp/cdsp remote processors" "kernel or device tree problem: report it" ;;
 *) row FAIL dsp "${dsp# }" "the DSPs need the firmware from Android ($fwdoc); else: systemctl status tb323fu-dsp" ;;
 esac
-free=$(df -Pk / 2>/dev/null | awk 'NR==2 && $4 ~ /^-?[0-9]+$/ {print int($4 / 1048576)}')
+disk=$(df -Pk / 2>/dev/null) || disk=
+free=$(printf '%s\n' "$disk" | awk 'NR==2 && $4 ~ /^-?[0-9]+$/ {print int($4 / 1048576)}')
 if [ -z "$free" ]; then row SKIP disk "cannot read free space on the root filesystem"
 elif [ "$free" -lt 2 ]; then row WARN disk "root: ${free} GB free" "updates need a few GB"
 else row PASS disk "root: ${free} GB free"; fi
