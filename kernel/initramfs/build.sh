@@ -10,7 +10,7 @@
 #       -m) the early modules come from it (build the modules first: make modules)
 #   -m  the kernel's whole installed modules tree, MODULES_DIR =
 #       <INSTALL_MOD_PATH>/lib/modules/<release> (make modules_install
-#       INSTALL_MOD_STRIP=1, out-of-tree modules in extra/, depmod -b run:
+#       INSTALL_MOD_STRIP=1, snd-soc-aw882xx in extra/, depmod -b run:
 #       modules.dep must be there). It goes into the image as one squashfs,
 #       /lib/modules/<release>.sqfs (xz; needs mksquashfs), which init mounts
 #       and moves into the chosen root: the roots then need no modules of
@@ -85,12 +85,19 @@ if [ -n "$moddir" ]; then
 	for m in $early; do
 		grep -q -E "(^|/)$m\.ko:" "$moddir/modules.dep" || { echo "$m.ko is not in $moddir/modules.dep" >&2; exit 1; }
 	done
+	# The root loads the speaker driver, not init. Follow depmod's path: the
+	# out-of-tree module need not be in extra/ and may be compressed.
+	amp=$(grep -m1 -E '^([^:/]+/)*snd[-_]soc[-_]aw882xx\.ko(\.(gz|xz|zst))?:' "$moddir/modules.dep") || {
+		echo "snd-soc-aw882xx.ko is not in $moddir/modules.dep (install the speaker driver and rerun depmod -b)" >&2; exit 1; }
+	amp=${amp%%:*}
+	[ -f "$moddir/$amp" ] || { echo "missing $moddir/$amp (listed in $moddir/modules.dep)" >&2; exit 1; }
 	for l in build source; do [ -e "$moddir/$l" ] || [ -L "$moddir/$l" ] && { echo "$moddir/$l: remove the build tree links first" >&2; exit 1; }; done
 	command -v mksquashfs >/dev/null || { echo "needs mksquashfs (squashfs-tools)" >&2; exit 1; }
 	# fixed times: the same tree gives the same image
 	mksquashfs "$moddir" "$st/modules.sqfs" -comp xz -all-root -no-xattrs -noappend -quiet \
 		-mkfs-time 0 -all-time 0 > /dev/null
-	echo "modules image: $rel.sqfs, $(find "$moddir" -name '*.ko' | wc -l) modules, $(stat -c %s "$st/modules.sqfs") bytes" >&2
+	count=$(find "$moddir" -name '*.ko' -o -name '*.ko.gz' -o -name '*.ko.xz' -o -name '*.ko.zst' | wc -l)
+	echo "modules image: $rel.sqfs, $count modules, $(stat -c %s "$st/modules.sqfs") bytes" >&2
 else
 	for m in $early; do
 		f=$(find "$kout" -name "$m.ko" -print -quit)

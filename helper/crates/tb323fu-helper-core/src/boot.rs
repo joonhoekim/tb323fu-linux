@@ -378,8 +378,19 @@ const KEY_FIRMWARE: [(&str, &str); 2] = [
     ("ath12k/WCN7860/hw2.0/amss.bin", "Wi-Fi firmware missing"),
 ];
 
+/// Follow the module's own entry in modules.dep, not a dependency or a
+/// particular install directory (usually extra/, but e.g. DKMS uses updates/).
+fn has_amplifier(dir: &Path, modules: &str, deps: &str) -> bool {
+    deps.lines().any(|line| {
+        let Some((path, _)) = line.split_once(':') else { return false };
+        let file = path.rsplit('/').next().unwrap().replace('_', "-");
+        matches!(file.strip_prefix("snd-soc-aw882xx.ko"), Some("" | ".gz" | ".xz" | ".zst"))
+            && in_root(dir, &format!("{modules}/{path}")).is_file()
+    })
+}
+
 /// What a root with /sbin/init lacks for the shared kernel `release`: its
-/// modules (modules.dep), the out-of-tree amplifier driver (extra/), key
+/// modules (modules.dep), the out-of-tree amplifier driver, key
 /// firmware. NixOS roots carry modules and firmware in the store: not checked.
 /// With `shared` (the running boot image brought its modules, mounted on the
 /// root that boots) the modules are only checked for a root that opts out
@@ -390,15 +401,16 @@ pub fn health(dir: &Path, init: &str, release: &str, shared: bool) -> Vec<String
         return p;
     }
     let own = first_word(&in_root(dir, "etc/tb323fu/modules")).as_deref() == Some("own");
-    let m = format!("lib/modules/{release}");
-    if shared && !own {
-        // the boot image's modules: nothing to check in the root
-    } else if !in_root(dir, &format!("{m}/modules.dep")).exists() {
-        p.push(format!("missing modules for {release} (no sound or Wi-Fi)"));
-    } else if !in_root(dir, &format!("{m}/extra")).is_dir() {
-        p.push(format!("missing extra/ modules for {release} (no speakers)"));
-    } else if shared {
-        p.push("own modules (not updated with the kernel)".to_string());
+    if !shared || own {
+        let m = format!("lib/modules/{release}");
+        match fs::read_to_string(in_root(dir, &format!("{m}/modules.dep"))) {
+            Err(_) => p.push(format!("missing modules for {release} (no sound or Wi-Fi)")),
+            Ok(deps) if !has_amplifier(dir, &m, &deps) => {
+                p.push(format!("missing or unindexed snd-soc-aw882xx.ko for {release} (no speakers)"));
+            }
+            Ok(_) if shared => p.push("own modules (not updated with the kernel)".to_string()),
+            Ok(_) => {}
+        }
     }
     for (fw, what) in KEY_FIRMWARE {
         if !has_firmware(dir, &format!("lib/firmware/{fw}")) {
@@ -671,26 +683,51 @@ mod tests {
         let p = health(d, "systemd", rel, false);
         assert_eq!(p.len(), 3, "{p:?}");
         assert!(p[0].starts_with("missing modules for 7.3.0-test"));
-        fs::create_dir_all(d.join("usr/lib/modules").join(rel)).unwrap();
+        let m = d.join("usr/lib/modules").join(rel);
+        fs::create_dir_all(m.join("extra")).unwrap();
         std::os::unix::fs::symlink("usr/lib", d.join("lib")).unwrap(); // merged /usr
-        fs::write(d.join("usr/lib/modules").join(rel).join("modules.dep"), "").unwrap();
-        let p = health(d, "systemd", rel, false);
-        assert!(p[0].starts_with("missing extra/"), "{p:?}");
-        fs::create_dir_all(d.join("usr/lib/modules").join(rel).join("extra")).unwrap();
+        fs::write(m.join("modules.dep"), "").unwrap();
         for (fw, _) in KEY_FIRMWARE {
             let f = d.join("usr/lib/firmware").join(format!("{fw}.zst"));
             fs::create_dir_all(f.parent().unwrap()).unwrap();
             fs::write(f, "").unwrap();
         }
-        assert!(health(d, "systemd", rel, false).is_empty());
+        let missing = "missing or unindexed snd-soc-aw882xx.ko for 7.3.0-test (no speakers)";
+        assert_eq!(health(d, "systemd", rel, false), [missing], "empty extra/");
         // shared modules: the root's own tree does not matter, unless it opts out
         assert!(health(d, "systemd", rel, true).is_empty());
         fs::create_dir_all(d.join("etc/tb323fu")).unwrap();
         fs::write(d.join("etc/tb323fu/modules"), "own\n").unwrap();
+        assert_eq!(health(d, "systemd", rel, true), [missing], "own mode with empty extra/");
+        fs::write(m.join("extra/other-snd-soc-aw882xx.ko"), "").unwrap();
+        fs::write(m.join("modules.dep"), "extra/other-snd-soc-aw882xx.ko: extra/snd-soc-aw882xx.ko\n").unwrap();
+        assert_eq!(health(d, "systemd", rel, true), [missing], "unrelated module");
+        fs::write(m.join("extra/snd-soc-aw882xx.ko"), "").unwrap();
+        assert_eq!(health(d, "systemd", rel, true), [missing], "dependency only");
+        fs::write(m.join("modules.dep"), "updates/snd-soc-aw882xx.ko:\n").unwrap();
+        assert_eq!(health(d, "systemd", rel, true), [missing], "stale index");
+        fs::write(m.join("modules.dep"), "extra/snd-soc-aw882xx.ko: kernel/sound/soc/snd-soc-core.ko\n").unwrap();
+        assert!(health(d, "systemd", rel, false).is_empty());
         assert_eq!(health(d, "systemd", rel, true), ["own modules (not updated with the kernel)"]);
         fs::remove_dir_all(d.join("usr/lib/modules")).unwrap();
         assert!(health(d, "systemd", rel, true)[0].starts_with("missing modules"), "own mode without a tree");
         fs::write(d.join("etc/tb323fu/modules"), "shared\n").unwrap();
         assert!(health(d, "systemd", rel, true).is_empty(), "shared: no tree needed");
+    }
+
+    #[test]
+    fn root_health_custom_amplifier_path() {
+        let t = fake();
+        let d = &t.0;
+        let m = d.join("usr/lib/modules/test");
+        fs::create_dir_all(m.join("updates/dkms")).unwrap();
+        std::os::unix::fs::symlink("/usr/lib", d.join("lib")).unwrap();
+        for ext in ["gz", "xz", "zst"] {
+            let file = format!("updates/dkms/snd_soc_aw882xx.ko.{ext}");
+            fs::write(m.join(&file), "").unwrap();
+            fs::write(m.join("modules.dep"), format!("{file}:\n")).unwrap();
+            let p = health(d, "systemd", "test", false);
+            assert_eq!(p, [KEY_FIRMWARE[0].1, KEY_FIRMWARE[1].1], "{file}");
+        }
     }
 }
