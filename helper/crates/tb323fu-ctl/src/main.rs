@@ -1092,6 +1092,9 @@ fn run(args: &[String]) -> i32 {
 }
 
 fn main() {
+    // Let an early reader exit (e.g. thermal | head) end the CLI without a panic.
+    // SAFETY: restore the default disposition before starting any threads.
+    unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL); }
     let args: Vec<String> = std::env::args().skip(1).collect();
     std::process::exit(run(&args));
 }

@@ -15,7 +15,7 @@ Booting never depends on this; it only drives interfaces the kernel already expo
 ## Build and install
 
 ```sh
-cargo build --release          # Rust >= 1.80; crates: zbus, serde, toml, sha2, serde_json
+cargo build --release          # Rust >= 1.87; crates: zbus, serde, toml, sha2, serde_json, libc
 sudo ./install.sh              # /usr/local + /etc/systemd/system, enables tb323fu-helperd.service
 tb323fu-ctl status
 sudo ./install.sh --uninstall  # settings in /etc/tb323fu are kept
