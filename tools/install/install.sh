@@ -356,7 +356,17 @@ EOF
 		st_set adb_exe "$exe"
 		export PATH="$WORK/bin:$PATH"
 	else
-		[ -n "${ADB:-}" ] && { mkdir -p "$WORK/bin"; ln -sf "$ADB" "$WORK/bin/adb"; export PATH="$WORK/bin:$PATH"; }
+		if [ -n "${ADB:-}" ]; then
+			local adb_path=$ADB
+			[[ $adb_path = /* ]] || adb_path=$PWD/$adb_path
+			if [[ $DRY = 0 && ( ! -f $adb_path || ! -x $adb_path ) ]]; then
+				warn "ADB is not an executable file: $adb_path"; return 1
+			fi
+			run mkdir -p "$WORK/bin" || return 1
+			run ln -sfT "$adb_path" "$WORK/bin/adb" || return 1
+			[ $DRY = 1 ] && return 0
+			export PATH="$WORK/bin:$PATH"
+		fi
 		have adb || { warn "no adb: install your distribution's android-tools / adb package"; [ $DRY = 1 ] || return 1; }
 	fi
 	[ $DRY = 1 ] || adb version 2>/dev/null | sed -n "1,2s/^/  /p"
@@ -760,8 +770,8 @@ EOF
 		say "  Instead: run this step again later, set GITHUB_TOKEN, or download the files in a browser."
 		fetch_browser || { rm -f "$WORK/.gh-auth"; return 1; }
 	fi
-	rm -f "$WORK/.gh-auth"
 	[ $DRY = 1 ] && return 0
+	rm -f "$WORK/.gh-auth"
 	downloads_ok || { check_sums "$WORK/kernel" "$(kernel_files)"; warn "the downloads do not check out; delete $WORK/kernel and $WORK/debs and run this step again"; return 1; }
 	say "checked: $WORK/kernel/$(kernel_files); packages: $(deb_files | tr '\n' ' ')"
 }
