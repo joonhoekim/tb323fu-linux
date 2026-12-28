@@ -22,7 +22,7 @@ The series by subsystem. Origin, author and status of each patch: [PROVENANCE.md
 | Storage (UFS, microSD) | 0119 (MCQ: multiple I/O queues), 0128 (keeps the MCQ state over suspend), 0129 (clock scaling deadlock), 0141 (MCQ interrupts after an error-handler reset); microSD 0152 (keeps the card when its extension registers or cache enable fail), 0215 (pads at 6 mA, as the stock firmware), 0224-0226 (BH201 retimer: the slot at 100 MHz by default, calibrated to 202 MHz with `sd_retimer_o2.calibrate=1`) |
 | Memory bus scaling | 0120-0127 (memlat in CPUCP firmware over the SCMI Qualcomm vendor protocol: DDR, LLCC, DDR_QOS), 0250 (the read-back not polled by default) |
 | Clocks and power domains | 0046, 0072, 0073, 0103 |
-| Wi-Fi, Bluetooth, PCIe | 0024, 0058, 0113, 0209, 0210 (ath12k; 0209-0210: a fixed permanent MAC address), 0030, 0130 (Bluetooth), 0049, 0056 (PCIe), 0078 |
+| Wi-Fi, Bluetooth, PCIe | 0024, 0058, 0113, 0209, 0210 (ath12k; 0209-0210: a fixed permanent MAC address), 0258 (restore WCN7860 reception after 5 GHz power limit changes), 0030, 0130 (Bluetooth), 0049, 0056 (PCIe), 0078 |
 | Remoteproc and QRTR | 0114 (QRTR name service; the modem) |
 | Input, haptics, LEDs | 0025-0027, 0053 (NT36536 touch and pen), 0248 (opt-in double tap to wake), 0143, 0145, 0146, 0153 (Tab Pen Plus report formats, pressure range, tilt axes), 0217-0222, 0240-0245 (AW86937 haptics: AUTO_BST/VBAT fix, DT boost voltage and 170 Hz LRA, AW86937 analog init, 170 Hz waveform bank and native one-shot FF, board DT, a stop for a rumble replaced by a delayed click), 0048, 0154 (AW22127 LED ring: color effects, zones, LED current), 0246 (the folio cover Hall switch as a lid switch on GPIO 65) |
 | Storage | 0012 (UFS) |

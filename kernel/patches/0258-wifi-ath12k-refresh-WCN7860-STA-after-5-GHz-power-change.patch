@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Joonhoe Kim <26rote@gmail.com>
+Date: Mon, 28 Dec 2026 17:00:05 +0900
+Subject: [PATCH] wifi: ath12k: refresh the WCN7860 STA channel after a
+ 5 GHz power limit change
+
+On a WCN7860 running WLAN.GNG.2.0-01365.1, applying the AP's power
+constraint after association on 5785 MHz stops RX. The firmware
+reports beacon loss about 6.3 seconds later and the station disconnects.
+
+Reissuing just WMI_PDEV_PARAM_TXPOWER_LIMIT5G with the current value
+reproduces the stall. A passive scan on another channel restores RX
+on return. Keep applying the requested power limit and use the existing
+channel switch path to restart the station on its current channel when
+the 5 GHz limit changes. Limit this workaround to an active non-P2P,
+non-MLO WCN7860 station outside a channel switch.
+
+Do not count an already started vdev again on restart. Otherwise each
+power change inflates the number of vdev statistics events expected.
+
+Tested on a Lenovo TB323FU with a 20 dBm AP constraint and repeated
+changes between 19 dBm and automatic power control.
+---
+ drivers/net/wireless/ath/ath12k/mac.c | 45 +++++++++++++++++++++++++++++++++--
+ 1 file changed, 43 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
+index 5961793d7..0887b2687 100644
+--- a/drivers/net/wireless/ath/ath12k/mac.c
++++ b/drivers/net/wireless/ath/ath12k/mac.c
+@@ -4758,6 +4758,41 @@ static int ath12k_mac_config_obss_pd(struct ath12k_link_vif *arvif,
+ 	return 0;
+ }
+ 
++static void
++ath12k_mac_update_vif_chan(struct ath12k *ar,
++			   struct ieee80211_vif_chanctx_switch *vifs,
++			   int n_vifs);
++
++/* WCN7860 can stop receiving frames after TXPOWER_LIMIT5G while
++ * associated. Reprogram the current channel with the new limit in
++ * place. Only restart the affected station, even on a shared context.
++ */
++static void ath12k_mac_refresh_sta_channel(struct ath12k_link_vif *arvif,
++					   struct ieee80211_bss_conf *info)
++{
++	struct ieee80211_vif *vif = arvif->ahvif->vif;
++	struct ieee80211_chanctx_conf *ctx;
++	struct ath12k *ar = arvif->ar;
++	struct ieee80211_vif_chanctx_switch change = {
++		.vif = vif,
++		.link_conf = info,
++	};
++
++	if (ar->ab->hw_rev != ATH12K_HW_WCN7860_HW20 ||
++	    vif->type != NL80211_IFTYPE_STATION || vif->p2p ||
++	    ieee80211_vif_is_mld(vif) || !arvif->is_started ||
++	    !arvif->is_up || info->csa_active)
++		return;
++
++	ctx = wiphy_dereference(ath12k_ar_to_hw(ar)->wiphy, info->chanctx_conf);
++	if (!ctx || ctx->def.chan->band != NL80211_BAND_5GHZ)
++		return;
++
++	change.old_ctx = ctx;
++	change.new_ctx = ctx;
++	ath12k_mac_update_vif_chan(ar, &change, 1);
++}
++
+ static void ath12k_mac_bss_info_changed(struct ath12k *ar,
+ 					struct ath12k_link_vif *arvif,
+ 					struct ieee80211_bss_conf *info,
+@@ -4983,11 +5018,15 @@ static void ath12k_mac_bss_info_changed(struct ath12k *ar,
+ 	}
+ 
+ 	if (changed & BSS_CHANGED_TXPOWER) {
++		u32 old_limit = ar->txpower_limit_5g;
++
+ 		ath12k_dbg(ar->ab, ATH12K_DBG_MAC, "mac vdev_id %i txpower %d\n",
+ 			   arvif->vdev_id, info->txpower);
+ 
+ 		arvif->txpower = info->txpower;
+-		ath12k_mac_txpower_recalc(ar);
++		if (!ath12k_mac_txpower_recalc(ar) &&
++		    old_limit != ar->txpower_limit_5g)
++			ath12k_mac_refresh_sta_channel(arvif, info);
+ 	}
+ 
+ 	if (changed & BSS_CHANGED_MCAST_RATE &&
+@@ -11462,7 +11501,9 @@ ath12k_mac_vdev_start_restart(struct ath12k_link_vif *arvif,
+ 						   &arvif->reg_tpc_info);
+ 	}
+ 
+-	ar->num_started_vdevs++;
++	/* A restarted vdev is already counted. */
++	if (!restart)
++		ar->num_started_vdevs++;
+ 	ath12k_dbg(ab, ATH12K_DBG_MAC,  "vdev %pM started, vdev_id %d\n",
+ 		   ahvif->vif->addr, arvif->vdev_id);
+ 
