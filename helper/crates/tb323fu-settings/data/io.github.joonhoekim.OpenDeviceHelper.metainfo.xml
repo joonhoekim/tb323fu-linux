@@ -26,6 +26,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.15" date="2026-12-28">
+      <description>
+        <p>Manual charge limits now override the current charging schedule until the scheduled window ends. Diagnostics include the last wake interrupt and redact IPv6 addresses and Wi-Fi network names. Graphics driver updates and rollbacks refresh the login environment.</p>
+      </description>
+    </release>
     <release version="0.4.14" date="2026-12-22">
       <description>
         <p>Check for helper, kernel and graphics driver updates on the new Updates page. Configure the emergency volume key shortcut under Android.</p>

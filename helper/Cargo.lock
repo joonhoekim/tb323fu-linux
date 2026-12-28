@@ -817,7 +817,7 @@ dependencies = [
 
 [[package]]
 name = "tb323fu-ctl"
-version = "0.4.14"
+version = "0.4.15"
 dependencies = [
  "libc",
  "serde",
@@ -827,7 +827,7 @@ dependencies = [
 
 [[package]]
 name = "tb323fu-helper-core"
-version = "0.4.14"
+version = "0.4.15"
 dependencies = [
  "flate2",
  "minisign",
@@ -840,7 +840,7 @@ dependencies = [
 
 [[package]]
 name = "tb323fu-helperd"
-version = "0.4.14"
+version = "0.4.15"
 dependencies = [
  "async-io",
  "blocking",

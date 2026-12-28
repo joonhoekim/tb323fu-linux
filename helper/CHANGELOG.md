@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## 0.4.15 — 2026-12-28
+
+- **Charging.** Setting a charge limit manually overrides the current "full by" window, even after
+  switching Bypass on and off. The next scheduled day is unchanged. The helper retries failed attempts
+  to restore your limit after scheduled charging or a charger stall.
+- **Diagnostics** now include the last wake interrupt and its name when available. Reports redact
+  IPv6 addresses and Wi-Fi network names.
+- **Graphics driver updates and rollbacks** refresh the login environment so it selects only the Mesa
+  drivers included in the active release.
+- **Double-tap to wake** now finds the touchscreen even when its SPI bus number changes.
+- **System checks** verify that the kernel's module index lists the AW882xx speaker driver and that
+  the module file exists.
+- **`tb323fu-ctl`** no longer crashes when a command such as `head` stops reading its output early.
+
+Platform files:
+
+- **GNOME automatic rotation** now works when the sensor service starts late or restarts after resume.
+- **Speaker protection** now tries to restore attenuation on the second amplifier even if the first
+  mixer write fails.
+- **`tb323fu-check`** reports haptic inputs and lid switch support. It marks unavailable service and
+  disk checks as skipped.
+- **Arch Linux ARM** packages now build from the Git tag matching `pkgver`.
+
 ## 0.4.14 — 2026-12-22
 
 - **Updates** brings helper, kernel and graphics driver updates together. Check for helper updates and read
