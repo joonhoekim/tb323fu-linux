@@ -1,4 +1,4 @@
-From 999a8686a611e8cb4adf4fc52efd89e0089b9bcf Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Krishna Kurapati <krishna.kurapati@oss.qualcomm.com>
 Date: Sun, 13 Sep 2026 20:10:48 +0530
 Subject: [PATCH] usb: dwc3: qcom: Modify interrupt handling for eUSB2 Phy
@@ -30,11 +30,8 @@ Tested-by: Joonhoe Kim <26rote@gmail.com> # Lenovo Legion Tab Y700 Gen 5 (Kaanap
 Link: https://patch.msgid.link/20260913-eusb2-interrupt-v8-v8-5-0f505b9c394b@oss.qualcomm.com
 Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
 ---
- drivers/usb/dwc3/dwc3-qcom.c | 63 +++++++++++++++++++++++++++---------
- 1 file changed, 48 insertions(+), 15 deletions(-)
-
 diff --git a/drivers/usb/dwc3/dwc3-qcom.c b/drivers/usb/dwc3/dwc3-qcom.c
-index bfa123edff6cf..d6af54849fdac 100644
+index d80c7ee39399b451676500e2b54e19d3a8d0bbf0..8283906c13e0acf336c45503f41cd6f086931b50 100644
 --- a/drivers/usb/dwc3/dwc3-qcom.c
 +++ b/drivers/usb/dwc3/dwc3-qcom.c
 @@ -96,6 +96,7 @@ struct dwc3_qcom {
@@ -145,7 +142,7 @@ index bfa123edff6cf..d6af54849fdac 100644
  	bool			wakeup_source;
 +	struct phy		*phy;
  
- 	qcom = devm_kzalloc(&pdev->dev, sizeof(*qcom), GFP_KERNEL);
+ 	qcom = devm_kzalloc_obj(&pdev->dev, *qcom);
  	if (!qcom)
 @@ -792,6 +814,17 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
  	if (ignore_pipe_clk)
@@ -165,6 +162,3 @@ index bfa123edff6cf..d6af54849fdac 100644
  	qcom->mode = usb_get_dr_mode(dev);
  
  	if (qcom->mode == USB_DR_MODE_HOST) {
--- 
-2.53.0
-

@@ -1,4 +1,4 @@
-From 0817d9ec8561aee8c2a3cf391bc8e8877231b52e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 Date: Sat, 24 Oct 2026 03:35:19 +0300
 Subject: [PATCH] drm/bridge: pass down IRQ_HPD to the drivers
@@ -11,17 +11,8 @@ hpd_notify() callback, letting DP bridges to act accordingly.
 Reviewed-by: Chaoyi Chen <chaoyi.chen@rock-chips.com>
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/gpu/drm/bridge/lontium-lt9611uxc.c     | 3 ++-
- drivers/gpu/drm/display/drm_bridge_connector.c | 2 +-
- drivers/gpu/drm/meson/meson_encoder_hdmi.c     | 3 ++-
- drivers/gpu/drm/msm/dp/dp_display.c            | 3 ++-
- drivers/gpu/drm/msm/dp/dp_drm.h                | 3 ++-
- drivers/gpu/drm/omapdrm/dss/hdmi4.c            | 3 ++-
- include/drm/drm_bridge.h                       | 3 ++-
- 7 files changed, 13 insertions(+), 7 deletions(-)
-
 diff --git a/drivers/gpu/drm/bridge/lontium-lt9611uxc.c b/drivers/gpu/drm/bridge/lontium-lt9611uxc.c
-index 42a6503cd..c380a1be9 100644
+index 8992222c6a5aa1bba30f225828cb5fedf1d5a0cb..93c99b889f44fda3173ec39f296b657f2bf85f10 100644
 --- a/drivers/gpu/drm/bridge/lontium-lt9611uxc.c
 +++ b/drivers/gpu/drm/bridge/lontium-lt9611uxc.c
 @@ -429,7 +429,8 @@ static const struct drm_edid *lt9611uxc_bridge_edid_read(struct drm_bridge *brid
@@ -35,10 +26,10 @@ index 42a6503cd..c380a1be9 100644
  	const struct drm_edid *drm_edid;
  
 diff --git a/drivers/gpu/drm/display/drm_bridge_connector.c b/drivers/gpu/drm/display/drm_bridge_connector.c
-index 3f693de41..c629968ee 100644
+index 898273f60cf6d6beef552bd97ddd9b7446f47e7a..1b0a1a00d8ebc2bdea0cf670e8cf68fd5e22c2f7 100644
 --- a/drivers/gpu/drm/display/drm_bridge_connector.c
 +++ b/drivers/gpu/drm/display/drm_bridge_connector.c
-@@ -150,7 +150,7 @@ static void drm_bridge_connector_hpd_notify(struct drm_connector *connector,
+@@ -151,7 +151,7 @@ static void drm_bridge_connector_hpd_notify(struct drm_connector *connector,
  	/* Notify all bridges in the pipeline of hotplug events. */
  	drm_for_each_bridge_in_chain(bridge_connector->encoder, bridge) {
  		if (bridge->funcs->hpd_notify)
@@ -48,10 +39,10 @@ index 3f693de41..c629968ee 100644
  }
  
 diff --git a/drivers/gpu/drm/meson/meson_encoder_hdmi.c b/drivers/gpu/drm/meson/meson_encoder_hdmi.c
-index 0c7a72cb5..5e707fd13 100644
+index 0f9cfc7235dbf1d05dbbf042d831394cef31ba56..cc2c637368b790a1606ec0fa34a6fc7c58e4b332 100644
 --- a/drivers/gpu/drm/meson/meson_encoder_hdmi.c
 +++ b/drivers/gpu/drm/meson/meson_encoder_hdmi.c
-@@ -323,7 +323,8 @@ static int meson_encoder_hdmi_atomic_check(struct drm_bridge *bridge,
+@@ -321,7 +321,8 @@ static int meson_encoder_hdmi_atomic_check(struct drm_bridge *bridge,
  
  static void meson_encoder_hdmi_hpd_notify(struct drm_bridge *bridge,
  					  struct drm_connector *connector,
@@ -62,10 +53,10 @@ index 0c7a72cb5..5e707fd13 100644
  	struct meson_encoder_hdmi *encoder_hdmi = bridge_to_meson_encoder_hdmi(bridge);
  
 diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
-index b2795abbd..8e20c68e1 100644
+index d324152882c6692ad247501245c9abc555906347..8b4045ab0f2aadae288dabe3892d5a6682364cb0 100644
 --- a/drivers/gpu/drm/msm/dp/dp_display.c
 +++ b/drivers/gpu/drm/msm/dp/dp_display.c
-@@ -1589,7 +1589,8 @@ void msm_dp_bridge_hpd_disable(struct drm_bridge *bridge)
+@@ -1649,7 +1649,8 @@ void msm_dp_bridge_hpd_disable(struct drm_bridge *bridge)
  
  void msm_dp_bridge_hpd_notify(struct drm_bridge *bridge,
  			      struct drm_connector *connector,
@@ -76,7 +67,7 @@ index b2795abbd..8e20c68e1 100644
  	struct msm_dp_bridge *msm_dp_bridge = to_dp_bridge(bridge);
  	struct msm_dp *msm_dp_display = msm_dp_bridge->msm_dp_display;
 diff --git a/drivers/gpu/drm/msm/dp/dp_drm.h b/drivers/gpu/drm/msm/dp/dp_drm.h
-index da412c788..8f2f4201d 100644
+index da412c788503c345766ffe6f197b9a6b5c98d77a..8f2f4201da601adc203e90ba7a3fe4fa07e08512 100644
 --- a/drivers/gpu/drm/msm/dp/dp_drm.h
 +++ b/drivers/gpu/drm/msm/dp/dp_drm.h
 @@ -31,6 +31,7 @@ void msm_dp_bridge_hpd_enable(struct drm_bridge *bridge);
@@ -89,7 +80,7 @@ index da412c788..8f2f4201d 100644
  
  #endif /* _DP_DRM_H_ */
 diff --git a/drivers/gpu/drm/omapdrm/dss/hdmi4.c b/drivers/gpu/drm/omapdrm/dss/hdmi4.c
-index 61cfd0035..4a4b427d9 100644
+index bd6c4d2dcdc8659715cee6ab1a97c4ffce9b25b1..72972a6fe989b2aa4ed777fc8ffaa0a36d40c7bb 100644
 --- a/drivers/gpu/drm/omapdrm/dss/hdmi4.c
 +++ b/drivers/gpu/drm/omapdrm/dss/hdmi4.c
 @@ -429,7 +429,8 @@ static void hdmi4_bridge_disable(struct drm_bridge *bridge,
@@ -102,8 +93,22 @@ index 61cfd0035..4a4b427d9 100644
  {
  	struct omap_hdmi *hdmi = drm_bridge_to_hdmi(bridge);
  
+diff --git a/drivers/gpu/drm/omapdrm/dss/hdmi5.c b/drivers/gpu/drm/omapdrm/dss/hdmi5.c
+index c542ba6ce7d328a1c1926b5d564f2e16884b47a8..a21f9355594cc587db2dec55f25ee92a3fecc484 100644
+--- a/drivers/gpu/drm/omapdrm/dss/hdmi5.c
++++ b/drivers/gpu/drm/omapdrm/dss/hdmi5.c
+@@ -427,7 +427,8 @@ static void hdmi5_bridge_disable(struct drm_bridge *bridge,
+ 
+ static void hdmi5_bridge_hpd_notify(struct drm_bridge *bridge,
+ 				    struct drm_connector *connector,
+-				    enum drm_connector_status status)
++				    enum drm_connector_status status,
++				    enum drm_connector_dp_event event)
+ {
+ 	struct omap_hdmi *hdmi = drm_bridge_to_hdmi(bridge);
+ 
 diff --git a/include/drm/drm_bridge.h b/include/drm/drm_bridge.h
-index 58fff047f..47d3b3a52 100644
+index 1981d24a700d2218a398a59f05430f1ac14f0079..6382ef5f1ea285c48b7e6ae73d578eba941367c3 100644
 --- a/include/drm/drm_bridge.h
 +++ b/include/drm/drm_bridge.h
 @@ -509,7 +509,8 @@ struct drm_bridge_funcs {
@@ -116,6 +121,3 @@ index 58fff047f..47d3b3a52 100644
  
  	/**
  	 * @hpd_enable:
--- 
-2.53.0
-

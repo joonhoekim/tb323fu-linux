@@ -1,4 +1,4 @@
-From 3a74ecbb251580096250052e277a445ee47d327a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Joonhoe Kim <26rote@gmail.com>
 Date: Sat, 26 Sep 2026 01:30:48 +0000
 Subject: [PATCH] media: i2c: add Samsung S5KJNS and GalaxyCore GC08A8
@@ -12,16 +12,8 @@ Android camera stack writes, read back from its CCI debug log:
 - GC08A8 (front): chip ID 0x08a8, common init + one 3264x2448 mode,
   19.2 MHz input clock.
 ---
- drivers/media/i2c/Kconfig  |   21 +
- drivers/media/i2c/Makefile |    2 +
- drivers/media/i2c/gc08a8.c | 1330 ++++++++++++++++++++++++++++++++++++
- drivers/media/i2c/s5kjns.c | 1082 +++++++++++++++++++++++++++++
- 4 files changed, 2435 insertions(+)
- create mode 100644 drivers/media/i2c/gc08a8.c
- create mode 100644 drivers/media/i2c/s5kjns.c
-
 diff --git a/drivers/media/i2c/Kconfig b/drivers/media/i2c/Kconfig
-index be20324cc..025bdf3fe 100644
+index 11c30252540e9ceb0bef6c60f1d4a89a9e5928f4..8593d03d45af4cb8bbff8494faf8e294bb05db9b 100644
 --- a/drivers/media/i2c/Kconfig
 +++ b/drivers/media/i2c/Kconfig
 @@ -100,6 +100,16 @@ config VIDEO_GC08A3
@@ -41,7 +33,7 @@ index be20324cc..025bdf3fe 100644
  config VIDEO_GC2145
  	select V4L2_CCI_I2C
  	tristate "GalaxyCore GC2145 sensor support"
-@@ -837,6 +847,17 @@ config VIDEO_S5KJN5
+@@ -879,6 +889,17 @@ config VIDEO_S5KJN5
  	  To compile this driver as a module, choose M here: the
  	  module will be called s5kjn5.
  
@@ -60,7 +52,7 @@ index be20324cc..025bdf3fe 100644
  	tristate "Toshiba T4KA3 sensor support"
  	depends on ACPI || COMPILE_TEST
 diff --git a/drivers/media/i2c/Makefile b/drivers/media/i2c/Makefile
-index 45019ce20..82aa8a2ee 100644
+index 59e31af457cd3e8bcc5c015b7a0ca9f3be0cff4f..5c878f117b82df10e818ff203d3f2e3e4519a257 100644
 --- a/drivers/media/i2c/Makefile
 +++ b/drivers/media/i2c/Makefile
 @@ -41,6 +41,7 @@ obj-$(CONFIG_VIDEO_GC0308) += gc0308.o
@@ -71,7 +63,7 @@ index 45019ce20..82aa8a2ee 100644
  obj-$(CONFIG_VIDEO_GC2145) += gc2145.o
  obj-$(CONFIG_VIDEO_HI556) += hi556.o
  obj-$(CONFIG_VIDEO_HI846) += hi846.o
-@@ -134,6 +135,7 @@ obj-$(CONFIG_VIDEO_S5K5BAF) += s5k5baf.o
+@@ -138,6 +139,7 @@ obj-$(CONFIG_VIDEO_S5K5BAF) += s5k5baf.o
  obj-$(CONFIG_VIDEO_S5K6A3) += s5k6a3.o
  obj-$(CONFIG_VIDEO_S5KJN1) += s5kjn1.o
  obj-$(CONFIG_VIDEO_S5KJN5) += s5kjn5.o
@@ -81,10 +73,10 @@ index 45019ce20..82aa8a2ee 100644
  obj-$(CONFIG_VIDEO_SAA7110) += saa7110.o
 diff --git a/drivers/media/i2c/gc08a8.c b/drivers/media/i2c/gc08a8.c
 new file mode 100644
-index 000000000..62a8d3d3d
+index 0000000000000000000000000000000000000000..f2f7dcc6ed24f1a3054c8159837fcfa2e2a99cc0
 --- /dev/null
 +++ b/drivers/media/i2c/gc08a8.c
-@@ -0,0 +1,1330 @@
+@@ -0,0 +1,1332 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * GalaxyCore GC08A8 8 MP 10-bit RAW MIPI CSI-2 sensor driver.
@@ -795,6 +787,7 @@ index 000000000..62a8d3d3d
 +}
 +
 +static int gc08a8_set_format(struct v4l2_subdev *sd,
++			     const struct v4l2_subdev_client_info *ci,
 +			     struct v4l2_subdev_state *state,
 +			     struct v4l2_subdev_format *fmt)
 +{
@@ -827,6 +820,7 @@ index 000000000..62a8d3d3d
 +}
 +
 +static int gc08a8_get_selection(struct v4l2_subdev *sd,
++				const struct v4l2_subdev_client_info *ci,
 +				struct v4l2_subdev_state *state,
 +				struct v4l2_subdev_selection *sel)
 +{
@@ -861,7 +855,7 @@ index 000000000..62a8d3d3d
 +		},
 +	};
 +
-+	gc08a8_set_format(sd, state, &fmt);
++	gc08a8_set_format(sd, NULL, state, &fmt);
 +
 +	return 0;
 +}
@@ -1417,10 +1411,10 @@ index 000000000..62a8d3d3d
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/media/i2c/s5kjns.c b/drivers/media/i2c/s5kjns.c
 new file mode 100644
-index 000000000..cd858b58f
+index 0000000000000000000000000000000000000000..f8ed3b010fbceb238b2d92b40a9e4a2bbe49377b
 --- /dev/null
 +++ b/drivers/media/i2c/s5kjns.c
-@@ -0,0 +1,1082 @@
+@@ -0,0 +1,1084 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Samsung S5KJNS (ISOCELL JNS) 50 MP 10-bit RAW MIPI CSI-2 sensor driver
@@ -2282,6 +2276,7 @@ index 000000000..cd858b58f
 +}
 +
 +static int s5kjns_set_fmt(struct v4l2_subdev *sd,
++			  const struct v4l2_subdev_client_info *ci,
 +			  struct v4l2_subdev_state *state,
 +			  struct v4l2_subdev_format *fmt)
 +{
@@ -2297,6 +2292,7 @@ index 000000000..cd858b58f
 +}
 +
 +static int s5kjns_get_selection(struct v4l2_subdev *sd,
++				const struct v4l2_subdev_client_info *ci,
 +				struct v4l2_subdev_state *state,
 +				struct v4l2_subdev_selection *sel)
 +{
@@ -2503,6 +2499,3 @@ index 000000000..cd858b58f
 +MODULE_AUTHOR("Joonhoe Kim <26rote@gmail.com>");
 +MODULE_DESCRIPTION("Samsung S5KJNS 50 MP 10-bit RAW sensor driver");
 +MODULE_LICENSE("GPL");
--- 
-2.43.0
-

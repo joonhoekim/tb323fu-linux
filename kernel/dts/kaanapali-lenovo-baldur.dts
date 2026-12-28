@@ -126,3 +126,7 @@
 &{/soc@0/tn@111b8000} {
 	status = "disabled";
 };
+
+&{/soc@0/watchdog@17600000} {
+	status = "disabled";
+};

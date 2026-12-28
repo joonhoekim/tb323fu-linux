@@ -21,35 +21,28 @@ dwc3 resume returned -110 and USB stopped working.
 
 Signed-off-by: Joonhoe Kim <26rote@gmail.com>
 ---
- drivers/phy/qualcomm/phy-qcom-qmp-combo.c | 8 ++++++++
- 1 file changed, 8 insertions(+)
-
 diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
-index 7381d7483..28be336ab 100644
+index 2d64a213be3cc4f5470b1661c6666ed8d68aefd1..ce659ac610682da03160b7f49371aed693b3b1b5 100644
 --- a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
 +++ b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
-@@ -4341,6 +4341,9 @@ static int qmp_combo_usb_init(struct phy *phy)
- 	if (ret)
- 		goto out_unlock;
- 
-+	if (qmp->qmpphy_mode == QMPPHY_MODE_DP_ONLY)
-+		goto out_unlock;
-+
- 	ret = qmp_combo_usb_power_on(phy);
- 	if (ret) {
- 		qmp_combo_com_exit(qmp, false);
-@@ -4360,6 +4363,11 @@ static int qmp_combo_usb_exit(struct phy *phy)
+@@ -4392,6 +4392,10 @@ static int qmp_combo_usb_power_on(struct phy *phy)
+ 	unsigned int val;
  	int ret;
  
- 	mutex_lock(&qmp->phy_mutex);
-+	if (qmp->qmpphy_mode == QMPPHY_MODE_DP_ONLY) {
-+		ret = qmp_combo_com_exit(qmp, false);
-+		goto out_unlock;
-+	}
++	/* The mux restores USB when DisplayPort releases the lanes. */
++	if (qmp->qmpphy_mode == QMPPHY_MODE_DP_ONLY)
++		return 0;
 +
- 	ret = qmp_combo_usb_power_off(phy);
- 	if (ret)
- 		goto out_unlock;
--- 
-2.47.3
-
+ 	if (qmp->qmpphy_mode == QMPPHY_MODE_USB4) {
+ 		pcs = qmp->usb4_pcs;
+ 		serdes = qmp->usb4_serdes;
+@@ -4465,6 +4469,9 @@ static int qmp_combo_usb_power_off(struct phy *phy)
+ 	const struct qmp_phy_cfg *cfg = qmp->cfg;
+ 	void __iomem *pcs = qmp->pcs;
+ 
++	if (qmp->qmpphy_mode == QMPPHY_MODE_DP_ONLY)
++		return 0;
++
+ 	if (qmp->usb4_init_count)
+ 		pcs = qmp->usb4_pcs;
+ 

@@ -1,4 +1,4 @@
-From fe2aad152cc4e6a3be401b5a437899671d77cde7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Vikash Garodia <vikash.garodia@oss.qualcomm.com>
 Date: Mon, 4 Aug 2025 15:52:21 +0530
 Subject: [PATCH] media: iris: Add platform data for kaanapali
@@ -13,18 +13,11 @@ Signed-off-by: Jingyi Wang <jingyi.wang@oss.qualcomm.com>
 [victor: rebased onto the 7.3 iris_platform_vpu3x.c layout]
 Signed-off-by: Victor Fuentes <victor@vlinkz.dev>
 ---
- .../platform/qcom/iris/iris_platform_common.h |  1 +
- .../qcom/iris/iris_platform_kaanapali.h       | 63 +++++++++++++++++++
- .../platform/qcom/iris/iris_platform_vpu3x.c  | 36 +++++++++++
- drivers/media/platform/qcom/iris/iris_probe.c |  4 ++
- 4 files changed, 104 insertions(+)
- create mode 100644 drivers/media/platform/qcom/iris/iris_platform_kaanapali.h
-
 diff --git a/drivers/media/platform/qcom/iris/iris_platform_common.h b/drivers/media/platform/qcom/iris/iris_platform_common.h
-index 974809509..58431d1cb 100644
+index cddab9a9c375abc6f803f98272619ecde8ea7873..d99ea180d79eb47e0df25bfc2f9ec13708ed9201 100644
 --- a/drivers/media/platform/qcom/iris/iris_platform_common.h
 +++ b/drivers/media/platform/qcom/iris/iris_platform_common.h
-@@ -61,6 +61,7 @@ extern const struct iris_platform_data sm8250_data;
+@@ -70,6 +70,7 @@ extern const struct iris_platform_data sm8250_data;
  extern const struct iris_platform_data sm8550_data;
  extern const struct iris_platform_data sm8650_data;
  extern const struct iris_platform_data sm8750_data;
@@ -34,7 +27,7 @@ index 974809509..58431d1cb 100644
  enum platform_clk_type {
 diff --git a/drivers/media/platform/qcom/iris/iris_platform_kaanapali.h b/drivers/media/platform/qcom/iris/iris_platform_kaanapali.h
 new file mode 100644
-index 000000000..247fb9d7c
+index 0000000000000000000000000000000000000000..247fb9d7cb632d2e9a1e9832d087cb03ac9b7cf3
 --- /dev/null
 +++ b/drivers/media/platform/qcom/iris/iris_platform_kaanapali.h
 @@ -0,0 +1,63 @@
@@ -102,7 +95,7 @@ index 000000000..247fb9d7c
 +
 +#endif /* __IRIS_PLATFORM_KAANAPALI_H__ */
 diff --git a/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c b/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c
-index 74626b35d..fa3978394 100644
+index e963cb116313f8e7619dc0686257801c09c7925d..016ce234d7ba8632c829d4e47fa12503d6c5826f 100644
 --- a/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c
 +++ b/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c
 @@ -16,6 +16,7 @@
@@ -112,8 +105,8 @@ index 74626b35d..fa3978394 100644
 +#include "iris_platform_kaanapali.h"
  #include "iris_platform_x1p42100.h"
  
- static const struct iris_firmware_desc iris_vpu30_p4_s6_gen2_desc = {
-@@ -48,6 +49,12 @@ static const struct iris_firmware_desc iris_vpu35_p4_gen2_desc = {
+ #define WRAPPER_INTR_STATUS_A2HWD_BMSK		BIT(3)
+@@ -50,6 +51,12 @@ static const struct iris_firmware_desc iris_vpu35_p4_gen2_desc = {
  	.fwname = "qcom/vpu/vpu35_p4.mbn",
  };
  
@@ -124,9 +117,9 @@ index 74626b35d..fa3978394 100644
 +};
 +
  static const u32 iris_fmts_vpu3x_dec[] = {
- 	[IRIS_FMT_H264] = V4L2_PIX_FMT_H264,
- 	[IRIS_FMT_HEVC] = V4L2_PIX_FMT_HEVC,
-@@ -213,6 +220,35 @@ const struct iris_platform_data sm8750_data = {
+ 	V4L2_PIX_FMT_H264,
+ 	V4L2_PIX_FMT_HEVC,
+@@ -227,6 +234,35 @@ const struct iris_platform_data sm8750_data = {
  	.max_core_mbps = ((7680 * 4320) / 256) * 60,
  };
  
@@ -163,10 +156,10 @@ index 74626b35d..fa3978394 100644
   * Shares most of SM8550 data except:
   * - clk_tbl and opp_clk_tbl for x1p42100
 diff --git a/drivers/media/platform/qcom/iris/iris_probe.c b/drivers/media/platform/qcom/iris/iris_probe.c
-index e4acf4a74..9e2b7279d 100644
+index 343e44c6b9c46190a4fb3a0055ba012b16011235..14a0f776a84ab7b79d484a74f64d0fdefc37d1d7 100644
 --- a/drivers/media/platform/qcom/iris/iris_probe.c
 +++ b/drivers/media/platform/qcom/iris/iris_probe.c
-@@ -384,6 +384,10 @@ static const struct of_device_id iris_dt_match[] = {
+@@ -450,6 +450,10 @@ static const struct of_device_id iris_dt_match[] = {
  		.compatible = "qcom,sm8750-iris",
  		.data = &sm8750_data,
  	},
@@ -177,6 +170,3 @@ index e4acf4a74..9e2b7279d 100644
  	{
  		.compatible = "qcom,x1p42100-iris",
  		.data = &x1p42100_data,
--- 
-2.43.0
-

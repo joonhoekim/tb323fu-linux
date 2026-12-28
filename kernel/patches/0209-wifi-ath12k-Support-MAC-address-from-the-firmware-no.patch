@@ -1,4 +1,4 @@
-From 819eb732c2740cf08d4b490b1173e391f0350a36 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Abel Vesa <abel.vesa@oss.qualcomm.com>
 Date: Thu, 19 Nov 2026 22:49:17 +0900
 Subject: [PATCH] wifi: ath12k: Support MAC address from the firmware node
@@ -24,14 +24,11 @@ Signed-off-by: Abel Vesa <abel.vesa@oss.qualcomm.com>
  multi-radio devices too; dropped the comments]
 Signed-off-by: Joonhoe Kim <26rote@gmail.com>
 ---
- drivers/net/wireless/ath/ath12k/mac.c | 12 +++++++++++-
- 1 file changed, 11 insertions(+), 1 deletion(-)
-
 diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
-index 99bf5cf79..393e22eb0 100644
+index 7872e7cb3c065737ae9a5b06ed6cfc85012cc035..98e0bf20ea58dfee5b2eb43b6fa69cb426ce51dc 100644
 --- a/drivers/net/wireless/ath/ath12k/mac.c
 +++ b/drivers/net/wireless/ath/ath12k/mac.c
-@@ -14813,15 +14813,22 @@ static int ath12k_mac_hw_register(struct ath12k_hw *ah)
+@@ -14891,15 +14891,22 @@ static int ath12k_mac_hw_register(struct ath12k_hw *ah)
  	u32 ht_cap = U32_MAX, antennas_rx = 0, antennas_tx = 0;
  	bool is_6ghz = false, is_raw_mode = false, is_monitor_disable = false;
  	u8 *mac_addr = NULL;
@@ -55,7 +52,7 @@ index 99bf5cf79..393e22eb0 100644
  			ether_addr_copy(ar->mac_addr, pdev->mac_addr);
  		} else {
  			ether_addr_copy(ar->mac_addr, ar->ab->mac_addr);
-@@ -14867,6 +14874,9 @@ static int ath12k_mac_hw_register(struct ath12k_hw *ah)
+@@ -14945,6 +14952,9 @@ static int ath12k_mac_hw_register(struct ath12k_hw *ah)
  	wiphy->available_antennas_rx = antennas_rx;
  	wiphy->available_antennas_tx = antennas_tx;
  
@@ -63,8 +60,5 @@ index 99bf5cf79..393e22eb0 100644
 +		mac_addr = mac_fwnode;
 +
  	SET_IEEE80211_PERM_ADDR(hw, mac_addr);
+ 	ath12k_mac_setup_mac_address_list(ah, mac_addr);
  	SET_IEEE80211_DEV(hw, ab->dev);
- 
--- 
-2.53.0
-

@@ -35,9 +35,25 @@ remove still waits for the handler before it tears down.
 Fixes: b9c2215bdedc ("media: qcom: iris: use disable_irq() during power-off")
 Signed-off-by: Joonhoe Kim <26rote@gmail.com>
 ---
+diff --git a/drivers/media/platform/qcom/iris/iris_core.c b/drivers/media/platform/qcom/iris/iris_core.c
+index d558475986ff0a2a032d6eabdea7e81de721b760..32b7639a4e65cbcf77092fa33852a192f66f4885 100644
+--- a/drivers/media/platform/qcom/iris/iris_core.c
++++ b/drivers/media/platform/qcom/iris/iris_core.c
+@@ -29,6 +29,9 @@ void iris_core_deinit(struct iris_core *core)
+ 	}
+ 	mutex_unlock(&core->lock);
+ 
++	/* let a handler that was waiting for core->lock finish */
++	synchronize_irq(core->irq);
++
+ 	if (!ret)
+ 		pm_runtime_put_sync(core->dev);
+ }
+diff --git a/drivers/media/platform/qcom/iris/iris_core.h b/drivers/media/platform/qcom/iris/iris_core.h
+index 3e4cf652bf39a7ef44f5c94ce91d0ba9c109e178..293d0a4fa70a29f1056cc8d5ce7e0638d3086a5d 100644
 --- a/drivers/media/platform/qcom/iris/iris_core.h
 +++ b/drivers/media/platform/qcom/iris/iris_core.h
-@@ -83,6 +83,7 @@
+@@ -88,6 +88,7 @@ struct iris_core {
  	struct device				*dev;
  	void __iomem				*reg_base;
  	int					irq;
@@ -45,37 +61,13 @@ Signed-off-by: Joonhoe Kim <26rote@gmail.com>
  	struct v4l2_device			v4l2_dev;
  	struct video_device			*vdev_dec;
  	struct video_device			*vdev_enc;
---- a/drivers/media/platform/qcom/iris/iris_vpu_common.c
-+++ b/drivers/media/platform/qcom/iris/iris_vpu_common.c
-@@ -236,8 +236,14 @@
- 	core->iris_platform_data->vpu_ops->power_off_controller(core);
- 	iris_unset_icc_bw(core);
-
-+	/*
-+	 * Callers hold core->lock, which the threaded handler takes too:
-+	 * don't wait for it here. It sees hw_powered == false and leaves the
-+	 * hardware alone.
-+	 */
-+	core->hw_powered = false;
- 	if (!iris_vpu_watchdog(core, core->intr_status))
--		disable_irq(core->irq);
-+		disable_irq_nosync(core->irq);
- }
-
- int iris_vpu_power_on_controller(struct iris_core *core)
-@@ -487,6 +493,7 @@
-
- 	iris_vpu_interrupt_init(core);
- 	core->intr_status = 0;
-+	core->hw_powered = true;
- 	enable_irq(core->irq);
-
- 	return 0;
+diff --git a/drivers/media/platform/qcom/iris/iris_hfi_common.c b/drivers/media/platform/qcom/iris/iris_hfi_common.c
+index dad906d03fdcbd1267087487029ab4d0484bb20b..0955fb5ede32baec21efb045c6059e3a30703e48 100644
 --- a/drivers/media/platform/qcom/iris/iris_hfi_common.c
 +++ b/drivers/media/platform/qcom/iris/iris_hfi_common.c
-@@ -105,6 +105,12 @@
+@@ -105,6 +105,12 @@ irqreturn_t iris_hfi_isr_handler(int irq, void *data)
  		return IRQ_NONE;
-
+ 
  	mutex_lock(&core->lock);
 +	if (!core->hw_powered) {
 +		/* powered off meanwhile: undo iris_hfi_isr()'s disable only */
@@ -86,15 +78,31 @@ Signed-off-by: Joonhoe Kim <26rote@gmail.com>
  	pm_runtime_mark_last_busy(core->dev);
  	iris_vpu_clear_interrupt(core);
  	mutex_unlock(&core->lock);
---- a/drivers/media/platform/qcom/iris/iris_core.c
-+++ b/drivers/media/platform/qcom/iris/iris_core.c
-@@ -28,6 +28,9 @@
- 	}
- 	mutex_unlock(&core->lock);
-
-+	/* let a handler that was waiting for core->lock finish */
-+	synchronize_irq(core->irq);
-+
- 	if (!ret)
- 		pm_runtime_put_sync(core->dev);
+diff --git a/drivers/media/platform/qcom/iris/iris_vpu_common.c b/drivers/media/platform/qcom/iris/iris_vpu_common.c
+index 243bd845349fe7359d9616e12c83eef44ff8d55e..3dc1580d92b1a8bd389a38c96842378137b53bf9 100644
+--- a/drivers/media/platform/qcom/iris/iris_vpu_common.c
++++ b/drivers/media/platform/qcom/iris/iris_vpu_common.c
+@@ -239,8 +239,14 @@ void iris_vpu_power_off(struct iris_core *core)
+ 	core->iris_platform_data->vpu_ops->power_off_controller(core);
+ 	iris_unset_icc_bw(core);
+ 
++	/*
++	 * Callers hold core->lock, which the threaded handler takes too:
++	 * don't wait for it here. It sees hw_powered == false and leaves the
++	 * hardware alone.
++	 */
++	core->hw_powered = false;
+ 	if (!iris_vpu_watchdog(core, core->intr_status))
+-		disable_irq(core->irq);
++		disable_irq_nosync(core->irq);
  }
+ 
+ int iris_vpu_power_on_controller(struct iris_core *core)
+@@ -521,6 +527,7 @@ int iris_vpu_power_on(struct iris_core *core)
+ 
+ 	core->iris_platform_data->vpu_ops->interrupt_init(core);
+ 	core->intr_status = 0;
++	core->hw_powered = true;
+ 	enable_irq(core->irq);
+ 
+ 	return 0;

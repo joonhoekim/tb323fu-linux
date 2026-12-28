@@ -1,4 +1,4 @@
-From 3c1f2bdaf1d02e3ed9ddead0be2b39ad92d71563 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Joonhoe Kim <26rote@gmail.com>
 Date: Fri, 2 Oct 2026 00:03:41 +0000
 Subject: [PATCH] media: qcom: camss: hold the bandwidth vote while TITAN_TOP
@@ -38,15 +38,11 @@ back 150 frames each) pass, every icc_set_bw() under 0.5 ms.
 
 Signed-off-by: Joonhoe Kim <26rote@gmail.com>
 ---
- drivers/media/platform/qcom/camss/camss.c | 70 +++++++++++++++++------
- drivers/media/platform/qcom/camss/camss.h |  2 +
- 2 files changed, 53 insertions(+), 19 deletions(-)
-
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index e19f9b544..3c2dc1d1b 100644
+index 12a18ec5ade14e1b75600e61286d0a1c7ba6093d..678f33c09774ca3ae5da2db9f3a5f6a87ce3eb51 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
-@@ -5607,6 +5607,44 @@ static const struct media_device_ops camss_media_ops = {
+@@ -5543,6 +5543,44 @@ static const struct media_device_ops camss_media_ops = {
  	.link_notify = v4l2_pipeline_link_notify,
  };
  
@@ -91,7 +87,7 @@ index e19f9b544..3c2dc1d1b 100644
  static int camss_configure_pd(struct camss *camss)
  {
  	const struct camss_resources *res = camss->res;
-@@ -5678,6 +5716,10 @@ static int camss_configure_pd(struct camss *camss)
+@@ -5614,6 +5652,10 @@ static int camss_configure_pd(struct camss *camss)
  		goto fail_pm;
  	}
  
@@ -102,7 +98,7 @@ index e19f9b544..3c2dc1d1b 100644
  	return 0;
  
  fail_pm:
-@@ -5718,6 +5760,9 @@ static void camss_genpd_cleanup(struct camss *camss)
+@@ -5654,6 +5696,9 @@ static void camss_genpd_cleanup(struct camss *camss)
  
  	camss_genpd_subdevice_cleanup(camss);
  
@@ -112,7 +108,7 @@ index e19f9b544..3c2dc1d1b 100644
  	if (camss->genpd_link)
  		device_link_del(camss->genpd_link);
  
-@@ -6160,34 +6205,21 @@ MODULE_DEVICE_TABLE(of, camss_dt_match);
+@@ -6138,11 +6183,10 @@ MODULE_DEVICE_TABLE(of, camss_dt_match);
  static int __maybe_unused camss_runtime_suspend(struct device *dev)
  {
  	struct camss *camss = dev_get_drvdata(dev);
@@ -121,22 +117,27 @@ index e19f9b544..3c2dc1d1b 100644
  
 -	for (i = 0; i < camss->res->icc_path_num; i++) {
 -		ret = icc_set_bw(camss->icc_path[i], 0, 0);
--		if (ret)
--			return ret;
--	}
-+	if (camss->icc_on_top_gdsc)
-+		return 0;
- 
--	return 0;
-+	return camss_icc_set(camss, false);
- }
- 
++	if (!camss->icc_on_top_gdsc) {
++		int ret = camss_icc_set(camss, false);
++
+ 		if (ret)
+ 			return ret;
+ 	}
+@@ -6157,25 +6201,17 @@ static int __maybe_unused camss_runtime_suspend(struct device *dev)
  static int __maybe_unused camss_runtime_resume(struct device *dev)
  {
  	struct camss *camss = dev_get_drvdata(dev);
 -	const struct resources_icc *icc_res = camss->res->icc_res;
 -	int i;
 -	int ret;
+-
+ #if IS_ENABLED(CONFIG_PM_CLK)
+-	ret = pm_clk_resume(dev);
++	int ret = pm_clk_resume(dev);
++
+ 	if (ret)
+ 		return ret;
+ #endif
  
 -	for (i = 0; i < camss->res->icc_path_num; i++) {
 -		ret = icc_set_bw(camss->icc_path[i],
@@ -154,10 +155,10 @@ index e19f9b544..3c2dc1d1b 100644
  
  static const struct dev_pm_ops camss_pm_ops = {
 diff --git a/drivers/media/platform/qcom/camss/camss.h b/drivers/media/platform/qcom/camss/camss.h
-index fadba57c5..8ea7d9fd4 100644
+index 0551211f7948190a7cc2a2e7971e6c549f92ff60..53526d2c6a8dd6d07e36589700d11d5cf1602d4e 100644
 --- a/drivers/media/platform/qcom/camss/camss.h
 +++ b/drivers/media/platform/qcom/camss/camss.h
-@@ -137,6 +137,8 @@ struct camss {
+@@ -139,6 +139,8 @@ struct camss {
  	int genpd_num;
  	struct device *genpd;
  	struct device_link *genpd_link;

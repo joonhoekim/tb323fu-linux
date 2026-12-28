@@ -1,4 +1,4 @@
-From 0bd6fe1369bf0f742a8ebc4c91ed283aa6fdb6ae Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Victor Fuentes <victor@vlinkz.dev>
 Date: Wed, 29 Jul 2026 00:24:50 -0700
 Subject: [PATCH] phy: qcom: qmp-combo: Add Kaanapali USB3+DP PHY
@@ -7,14 +7,11 @@ Same as SM8750, except for the DP PLL which uses the 4 nm serdes table.
 
 Signed-off-by: Victor Fuentes <victor@vlinkz.dev>
 ---
- drivers/phy/qualcomm/phy-qcom-qmp-combo.c | 49 +++++++++++++++++++++++
- 1 file changed, 49 insertions(+)
-
 diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
-index c39ced168..8f00af9ac 100644
+index 61d8b7a5ce8f91b0d6ba2ada288ee401fd5a1727..c867dedc4d766c8f527e98b0ac68b72b0ce04400 100644
 --- a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
 +++ b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
-@@ -3304,6 +3304,51 @@ static const struct qmp_phy_cfg sm8650_usb3dpphy_cfg = {
+@@ -3341,6 +3341,51 @@ static const struct qmp_phy_cfg sm8650_usb3dpphy_cfg = {
  	.num_vregs		= ARRAY_SIZE(qmp_phy_vreg_l),
  };
  
@@ -66,7 +63,7 @@ index c39ced168..8f00af9ac 100644
  static const struct qmp_phy_cfg sm8750_usb3dpphy_cfg = {
  	.offsets		= &qmp_combo_offsets_v8,
  
-@@ -5359,6 +5404,10 @@ static const struct of_device_id qmp_combo_of_match_table[] = {
+@@ -5672,6 +5717,10 @@ static const struct of_device_id qmp_combo_of_match_table[] = {
  		.compatible = "qcom,hawi-qmp-usb3-dp-phy",
  		.data = &hawi_usb3dpphy_cfg,
  	},
@@ -75,8 +72,5 @@ index c39ced168..8f00af9ac 100644
 +		.data = &kaanapali_usb3dpphy_cfg,
 +	},
  	{
- 		.compatible = "qcom,sar2130p-qmp-usb3-dp-phy",
- 		.data = &sar2130p_usb3dpphy_cfg,
--- 
-2.43.0
-
+ 		.compatible = "qcom,nord-qmp-usb3-dp-phy",
+ 		.data = &nord_usb3dpphy_cfg,

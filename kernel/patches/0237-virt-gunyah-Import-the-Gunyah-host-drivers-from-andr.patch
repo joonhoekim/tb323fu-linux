@@ -1,4 +1,4 @@
-From 26d4e403c17211749c52158bb5008edc7e71a9e6 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Joonhoe Kim <26rote@gmail.com>
 Date: Sun, 6 Dec 2026 14:49:12 +0900
 Subject: [PATCH] virt: gunyah: Import the Gunyah host drivers from
@@ -24,61 +24,8 @@ platform remove callback is .remove.
 Link: https://android.googlesource.com/kernel/common/+/a1937e6fef34d96ccbd14616597e1909310c6bfa/drivers/virt/gunyah
 Signed-off-by: Joonhoe Kim <26rote@gmail.com>
 ---
- arch/arm64/Kbuild                           |    1 +
- arch/arm64/gunyah/Makefile                  |    4 +
- arch/arm64/gunyah/gunyah_hypercall.c        |  354 +++++
- arch/arm64/gunyah/timer.c                   |   95 ++
- arch/arm64/include/asm/gunyah.h             |   57 +
- drivers/virt/Kconfig                        |    2 +
- drivers/virt/Makefile                       |    1 +
- drivers/virt/gunyah/Kconfig                 |   66 +
- drivers/virt/gunyah/Makefile                |   12 +
- drivers/virt/gunyah/gunyah.c                |  120 ++
- drivers/virt/gunyah/gunyah_ioeventfd.c      |  139 ++
- drivers/virt/gunyah/gunyah_irqfd.c          |  187 +++
- drivers/virt/gunyah/gunyah_platform_hooks.c |  117 ++
- drivers/virt/gunyah/gunyah_qcom.c           |  220 +++
- drivers/virt/gunyah/gunyah_qtvm.c           |  250 ++++
- drivers/virt/gunyah/gunyah_vcpu.c           |  659 +++++++++
- drivers/virt/gunyah/rsc_mgr.c               | 1008 ++++++++++++++
- drivers/virt/gunyah/rsc_mgr.h               |  160 +++
- drivers/virt/gunyah/rsc_mgr_rpc.c           |  715 ++++++++++
- drivers/virt/gunyah/trace_vcpu.h            |  158 +++
- drivers/virt/gunyah/vm_mgr.c                | 1346 +++++++++++++++++++
- drivers/virt/gunyah/vm_mgr.h                |  349 +++++
- drivers/virt/gunyah/vm_mgr_cma_mem.c        |  480 +++++++
- drivers/virt/gunyah/vm_mgr_mem.c            |  990 ++++++++++++++
- include/linux/gunyah.h                      |  649 +++++++++
- include/linux/gunyah_qtvm.h                 |   48 +
- include/uapi/linux/gunyah.h                 |  480 +++++++
- 27 files changed, 8667 insertions(+)
- create mode 100644 arch/arm64/gunyah/Makefile
- create mode 100644 arch/arm64/gunyah/gunyah_hypercall.c
- create mode 100644 arch/arm64/gunyah/timer.c
- create mode 100644 arch/arm64/include/asm/gunyah.h
- create mode 100644 drivers/virt/gunyah/Kconfig
- create mode 100644 drivers/virt/gunyah/Makefile
- create mode 100644 drivers/virt/gunyah/gunyah.c
- create mode 100644 drivers/virt/gunyah/gunyah_ioeventfd.c
- create mode 100644 drivers/virt/gunyah/gunyah_irqfd.c
- create mode 100644 drivers/virt/gunyah/gunyah_platform_hooks.c
- create mode 100644 drivers/virt/gunyah/gunyah_qcom.c
- create mode 100644 drivers/virt/gunyah/gunyah_qtvm.c
- create mode 100644 drivers/virt/gunyah/gunyah_vcpu.c
- create mode 100644 drivers/virt/gunyah/rsc_mgr.c
- create mode 100644 drivers/virt/gunyah/rsc_mgr.h
- create mode 100644 drivers/virt/gunyah/rsc_mgr_rpc.c
- create mode 100644 drivers/virt/gunyah/trace_vcpu.h
- create mode 100644 drivers/virt/gunyah/vm_mgr.c
- create mode 100644 drivers/virt/gunyah/vm_mgr.h
- create mode 100644 drivers/virt/gunyah/vm_mgr_cma_mem.c
- create mode 100644 drivers/virt/gunyah/vm_mgr_mem.c
- create mode 100644 include/linux/gunyah.h
- create mode 100644 include/linux/gunyah_qtvm.h
- create mode 100644 include/uapi/linux/gunyah.h
-
 diff --git a/arch/arm64/Kbuild b/arch/arm64/Kbuild
-index d876bc0e54211..f989397b5b302 100644
+index d876bc0e542110f9e340ec458e5d3ad33f139e0f..f989397b5b302b6560ad023cac11df986642143c 100644
 --- a/arch/arm64/Kbuild
 +++ b/arch/arm64/Kbuild
 @@ -11,3 +11,4 @@ obj-$(CONFIG_CRYPTO)	+= crypto/
@@ -88,7 +35,7 @@ index d876bc0e54211..f989397b5b302 100644
 +obj-$(CONFIG_GUNYAH_HYPERCALLS)	+= gunyah/
 diff --git a/arch/arm64/gunyah/Makefile b/arch/arm64/gunyah/Makefile
 new file mode 100644
-index 0000000000000..e3a4052b4a126
+index 0000000000000000000000000000000000000000..e3a4052b4a126e773ba1ac1d1a5c34ca81bf5770
 --- /dev/null
 +++ b/arch/arm64/gunyah/Makefile
 @@ -0,0 +1,4 @@
@@ -98,7 +45,7 @@ index 0000000000000..e3a4052b4a126
 +obj-$(CONFIG_GUNYAH_TIMER) += timer.o
 diff --git a/arch/arm64/gunyah/gunyah_hypercall.c b/arch/arm64/gunyah/gunyah_hypercall.c
 new file mode 100644
-index 0000000000000..896f9259515e1
+index 0000000000000000000000000000000000000000..896f9259515e19392fc60b692282ccb45bd41dea
 --- /dev/null
 +++ b/arch/arm64/gunyah/gunyah_hypercall.c
 @@ -0,0 +1,354 @@
@@ -458,7 +405,7 @@ index 0000000000000..896f9259515e1
 +MODULE_DESCRIPTION("Gunyah Hypervisor Hypercalls");
 diff --git a/arch/arm64/gunyah/timer.c b/arch/arm64/gunyah/timer.c
 new file mode 100644
-index 0000000000000..02e99cc16fad6
+index 0000000000000000000000000000000000000000..02e99cc16fad61a70ffcf318dc9807070ffc01ff
 --- /dev/null
 +++ b/arch/arm64/gunyah/timer.c
 @@ -0,0 +1,95 @@
@@ -559,7 +506,7 @@ index 0000000000000..02e99cc16fad6
 +MODULE_DESCRIPTION("Gunyah arm64 VCPU Timer support");
 diff --git a/arch/arm64/include/asm/gunyah.h b/arch/arm64/include/asm/gunyah.h
 new file mode 100644
-index 0000000000000..4adf24977fd18
+index 0000000000000000000000000000000000000000..4adf24977fd18f963910bec1ca77c8b1eac70a88
 --- /dev/null
 +++ b/arch/arm64/include/asm/gunyah.h
 @@ -0,0 +1,57 @@
@@ -621,27 +568,27 @@ index 0000000000000..4adf24977fd18
 +
 +#endif
 diff --git a/drivers/virt/Kconfig b/drivers/virt/Kconfig
-index 52eb7e4ba71f6..51f13e452bca2 100644
+index eeb84e578ddf96a7ed8aeee129d453589523eabd..228825efdd7218388b32829a5cd9bef3da938e96 100644
 --- a/drivers/virt/Kconfig
 +++ b/drivers/virt/Kconfig
-@@ -50,3 +50,5 @@ source "drivers/virt/acrn/Kconfig"
+@@ -67,3 +67,5 @@ source "drivers/virt/acrn/Kconfig"
  endif
  
  source "drivers/virt/coco/Kconfig"
 +
 +source "drivers/virt/gunyah/Kconfig"
 diff --git a/drivers/virt/Makefile b/drivers/virt/Makefile
-index f29901bd78205..ef6a3835d078c 100644
+index 05fb075ef5b856e3fc0f50037f8c6d458fb34a4c..ef2d44e0c26a652beb06214ea7202f8953afd4bb 100644
 --- a/drivers/virt/Makefile
 +++ b/drivers/virt/Makefile
-@@ -10,3 +10,4 @@ obj-y				+= vboxguest/
+@@ -11,3 +11,4 @@ obj-y				+= vboxguest/
  obj-$(CONFIG_NITRO_ENCLAVES)	+= nitro_enclaves/
  obj-$(CONFIG_ACRN_HSM)		+= acrn/
  obj-y				+= coco/
 +obj-y				+= gunyah/
 diff --git a/drivers/virt/gunyah/Kconfig b/drivers/virt/gunyah/Kconfig
 new file mode 100644
-index 0000000000000..289225fc1ffea
+index 0000000000000000000000000000000000000000..289225fc1ffea5ad98c9fffb75d74e485c716b51
 --- /dev/null
 +++ b/drivers/virt/gunyah/Kconfig
 @@ -0,0 +1,66 @@
@@ -713,7 +660,7 @@ index 0000000000000..289225fc1ffea
 +	  Say Y/M here if unsure and you want to support QTVMs.
 diff --git a/drivers/virt/gunyah/Makefile b/drivers/virt/gunyah/Makefile
 new file mode 100644
-index 0000000000000..a1dee0e223aeb
+index 0000000000000000000000000000000000000000..a1dee0e223aebe872553d18b99f7e32306285747
 --- /dev/null
 +++ b/drivers/virt/gunyah/Makefile
 @@ -0,0 +1,12 @@
@@ -731,7 +678,7 @@ index 0000000000000..a1dee0e223aeb
 +obj-$(CONFIG_GUNYAH_IOEVENTFD) += gunyah_ioeventfd.o
 diff --git a/drivers/virt/gunyah/gunyah.c b/drivers/virt/gunyah/gunyah.c
 new file mode 100644
-index 0000000000000..eac9593956d26
+index 0000000000000000000000000000000000000000..eac9593956d26c4fe34b3d7922bbc237def5b9b1
 --- /dev/null
 +++ b/drivers/virt/gunyah/gunyah.c
 @@ -0,0 +1,120 @@
@@ -857,7 +804,7 @@ index 0000000000000..eac9593956d26
 +MODULE_DESCRIPTION("Gunyah Driver");
 diff --git a/drivers/virt/gunyah/gunyah_ioeventfd.c b/drivers/virt/gunyah/gunyah_ioeventfd.c
 new file mode 100644
-index 0000000000000..894d303968c4c
+index 0000000000000000000000000000000000000000..894d303968c4c48254a3e920b6d48f5d19d65f30
 --- /dev/null
 +++ b/drivers/virt/gunyah/gunyah_ioeventfd.c
 @@ -0,0 +1,139 @@
@@ -1002,7 +949,7 @@ index 0000000000000..894d303968c4c
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/virt/gunyah/gunyah_irqfd.c b/drivers/virt/gunyah/gunyah_irqfd.c
 new file mode 100644
-index 0000000000000..f00f6833794c8
+index 0000000000000000000000000000000000000000..f00f6833794c80b86366f5954120d70b2e569d2c
 --- /dev/null
 +++ b/drivers/virt/gunyah/gunyah_irqfd.c
 @@ -0,0 +1,187 @@
@@ -1195,7 +1142,7 @@ index 0000000000000..f00f6833794c8
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/virt/gunyah/gunyah_platform_hooks.c b/drivers/virt/gunyah/gunyah_platform_hooks.c
 new file mode 100644
-index 0000000000000..b03795df00144
+index 0000000000000000000000000000000000000000..b03795df0014414c6f6a5e9c015bd112ee8f780e
 --- /dev/null
 +++ b/drivers/virt/gunyah/gunyah_platform_hooks.c
 @@ -0,0 +1,117 @@
@@ -1318,7 +1265,7 @@ index 0000000000000..b03795df00144
 +MODULE_DESCRIPTION("Gunyah Platform Hooks");
 diff --git a/drivers/virt/gunyah/gunyah_qcom.c b/drivers/virt/gunyah/gunyah_qcom.c
 new file mode 100644
-index 0000000000000..622d6a07db02c
+index 0000000000000000000000000000000000000000..622d6a07db02c47d031fd2fea75226143382d6e0
 --- /dev/null
 +++ b/drivers/virt/gunyah/gunyah_qcom.c
 @@ -0,0 +1,220 @@
@@ -1544,7 +1491,7 @@ index 0000000000000..622d6a07db02c
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/virt/gunyah/gunyah_qtvm.c b/drivers/virt/gunyah/gunyah_qtvm.c
 new file mode 100644
-index 0000000000000..17b5625e4155c
+index 0000000000000000000000000000000000000000..17b5625e4155cbe181783c31e8ad50988ecf5e39
 --- /dev/null
 +++ b/drivers/virt/gunyah/gunyah_qtvm.c
 @@ -0,0 +1,250 @@
@@ -1800,7 +1747,7 @@ index 0000000000000..17b5625e4155c
 +MODULE_DESCRIPTION("Gunyah Qualcomm Trusted VM Driver");
 diff --git a/drivers/virt/gunyah/gunyah_vcpu.c b/drivers/virt/gunyah/gunyah_vcpu.c
 new file mode 100644
-index 0000000000000..83bcc1ac64081
+index 0000000000000000000000000000000000000000..83bcc1ac640819cbb5e3f5081f036ab92d72f0df
 --- /dev/null
 +++ b/drivers/virt/gunyah/gunyah_vcpu.c
 @@ -0,0 +1,659 @@
@@ -2465,7 +2412,7 @@ index 0000000000000..83bcc1ac64081
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/virt/gunyah/rsc_mgr.c b/drivers/virt/gunyah/rsc_mgr.c
 new file mode 100644
-index 0000000000000..0e7a89e65b851
+index 0000000000000000000000000000000000000000..0e7a89e65b8513026e73761f40d875e0fab65172
 --- /dev/null
 +++ b/drivers/virt/gunyah/rsc_mgr.c
 @@ -0,0 +1,1008 @@
@@ -3479,7 +3426,7 @@ index 0000000000000..0e7a89e65b851
 +MODULE_DESCRIPTION("Gunyah Resource Manager Driver");
 diff --git a/drivers/virt/gunyah/rsc_mgr.h b/drivers/virt/gunyah/rsc_mgr.h
 new file mode 100644
-index 0000000000000..5c9ee87a3596c
+index 0000000000000000000000000000000000000000..5c9ee87a3596c63a90847a35bfd51c03b2208b3a
 --- /dev/null
 +++ b/drivers/virt/gunyah/rsc_mgr.h
 @@ -0,0 +1,160 @@
@@ -3645,7 +3592,7 @@ index 0000000000000..5c9ee87a3596c
 +#endif
 diff --git a/drivers/virt/gunyah/rsc_mgr_rpc.c b/drivers/virt/gunyah/rsc_mgr_rpc.c
 new file mode 100644
-index 0000000000000..efc6bf6d01541
+index 0000000000000000000000000000000000000000..efc6bf6d015415700ac833d160f816a2b4125b97
 --- /dev/null
 +++ b/drivers/virt/gunyah/rsc_mgr_rpc.c
 @@ -0,0 +1,715 @@
@@ -4366,7 +4313,7 @@ index 0000000000000..efc6bf6d01541
 +ALLOW_ERROR_INJECTION(gunyah_rm_vm_set_firmware_mem, ERRNO);
 diff --git a/drivers/virt/gunyah/trace_vcpu.h b/drivers/virt/gunyah/trace_vcpu.h
 new file mode 100644
-index 0000000000000..484649f06c038
+index 0000000000000000000000000000000000000000..484649f06c0383923c5b267413cb25fb70583d9c
 --- /dev/null
 +++ b/drivers/virt/gunyah/trace_vcpu.h
 @@ -0,0 +1,158 @@
@@ -4530,7 +4477,7 @@ index 0000000000000..484649f06c038
 +#include <trace/define_trace.h>
 diff --git a/drivers/virt/gunyah/vm_mgr.c b/drivers/virt/gunyah/vm_mgr.c
 new file mode 100644
-index 0000000000000..4d8a530b2e48e
+index 0000000000000000000000000000000000000000..0fcb38fe29d3d0599c04952e0d7522cece72a65c
 --- /dev/null
 +++ b/drivers/virt/gunyah/vm_mgr.c
 @@ -0,0 +1,1346 @@
@@ -4749,7 +4696,7 @@ index 0000000000000..4d8a530b2e48e
 +	return ret;
 +}
 +
-+void gunyah_generic_vm_start_fail(struct gunyah_vm *ghvm)
++static void gunyah_generic_vm_start_fail(struct gunyah_vm *ghvm)
 +{
 +	/**
 +	 * need to rollback parcel_to_paged because RM is still
@@ -5882,7 +5829,7 @@ index 0000000000000..4d8a530b2e48e
 +}
 diff --git a/drivers/virt/gunyah/vm_mgr.h b/drivers/virt/gunyah/vm_mgr.h
 new file mode 100644
-index 0000000000000..056f7b2eb19c5
+index 0000000000000000000000000000000000000000..57534c4a5a2311e5e26b70ba5ee45d71c2f96c50
 --- /dev/null
 +++ b/drivers/virt/gunyah/vm_mgr.h
 @@ -0,0 +1,349 @@
@@ -6086,7 +6033,7 @@ index 0000000000000..056f7b2eb19c5
 +		return false;
 +
 +	for (i = 0; i < folio_nr_pages(folio); i++)
-+		set_direct_map_invalid_noflush(folio_page(folio, i));
++		set_direct_map_invalid_noflush(folio_page(folio, i), 1);
 +	/**
 +	 * No need to flush tlb on armv8/9: hypervisor will flush when it
 +	 * removes from our stage 2
@@ -6104,7 +6051,7 @@ index 0000000000000..056f7b2eb19c5
 +{
 +	long i;
 +	for (i = 0; i < folio_nr_pages(folio); i++)
-+		set_direct_map_default_noflush(folio_page(folio, i));
++		set_direct_map_default_noflush(folio_page(folio, i), 1);
 +}
 +
 +int gunyah_vm_parcel_to_paged(struct gunyah_vm *ghvm,
@@ -6237,7 +6184,7 @@ index 0000000000000..056f7b2eb19c5
 +#endif
 diff --git a/drivers/virt/gunyah/vm_mgr_cma_mem.c b/drivers/virt/gunyah/vm_mgr_cma_mem.c
 new file mode 100644
-index 0000000000000..ec029f36b74ff
+index 0000000000000000000000000000000000000000..ec029f36b74fffa17fd20444262cd59bc3289538
 --- /dev/null
 +++ b/drivers/virt/gunyah/vm_mgr_cma_mem.c
 @@ -0,0 +1,480 @@
@@ -6723,7 +6670,7 @@ index 0000000000000..ec029f36b74ff
 +}
 diff --git a/drivers/virt/gunyah/vm_mgr_mem.c b/drivers/virt/gunyah/vm_mgr_mem.c
 new file mode 100644
-index 0000000000000..3f314ef3e4b62
+index 0000000000000000000000000000000000000000..3f314ef3e4b6244d11c1bdd4834dfc7738c47756
 --- /dev/null
 +++ b/drivers/virt/gunyah/vm_mgr_mem.c
 @@ -0,0 +1,990 @@
@@ -7719,7 +7666,7 @@ index 0000000000000..3f314ef3e4b62
 +}
 diff --git a/include/linux/gunyah.h b/include/linux/gunyah.h
 new file mode 100644
-index 0000000000000..4f66bf64bf333
+index 0000000000000000000000000000000000000000..4f66bf64bf333754b02400e55caa243cc2f3448f
 --- /dev/null
 +++ b/include/linux/gunyah.h
 @@ -0,0 +1,649 @@
@@ -8374,7 +8321,7 @@ index 0000000000000..4f66bf64bf333
 +#endif
 diff --git a/include/linux/gunyah_qtvm.h b/include/linux/gunyah_qtvm.h
 new file mode 100644
-index 0000000000000..3986b207a395f
+index 0000000000000000000000000000000000000000..3986b207a395fcf8f0c0a933cd17ceccfd0c0e9d
 --- /dev/null
 +++ b/include/linux/gunyah_qtvm.h
 @@ -0,0 +1,48 @@
@@ -8428,7 +8375,7 @@ index 0000000000000..3986b207a395f
 +#endif
 diff --git a/include/uapi/linux/gunyah.h b/include/uapi/linux/gunyah.h
 new file mode 100644
-index 0000000000000..f6f427be5e752
+index 0000000000000000000000000000000000000000..f6f427be5e752bac90c72b9d155bc2395fd65a6e
 --- /dev/null
 +++ b/include/uapi/linux/gunyah.h
 @@ -0,0 +1,480 @@
@@ -8912,6 +8859,3 @@ index 0000000000000..f6f427be5e752
 + */
 +#define GH_CAP_VCPU_TIMER_WAKEUP	0
 +#endif
--- 
-2.53.0
-

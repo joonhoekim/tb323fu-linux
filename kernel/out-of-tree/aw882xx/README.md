@@ -21,11 +21,15 @@ they are.
 
 All marked `tb323fu` in the source:
 
-- `linux/of_gpio.h` is gone: the reset/IRQ lines are taken with `devm_gpiod_get_optional()` (the DT names
-  `reset-gpio`/`irq-gpio` still match), `aw882xx_gpio_request()` is empty.
+- With `linux/of_gpio.h` gone, `devm_gpiod_get_optional()` requests the reset and IRQ lines
+  (`reset-gpio` and `irq-gpio` in the device tree). `aw882xx_gpio_request()` is empty.
+  On 7.4, `gpiod_set_raw_value_cansleep()` preserves the original physical reset sequence
+  of 1 ms low followed by 2 ms high.
 - ASoC API of 7.x: `snd_soc_kcontrol_component` → `snd_kcontrol_chip()`, `snd_soc_unregister_component` →
-  `snd_soc_unregister_component_by_driver()`, on 7.3 `snd_soc_register_component_d` (the old name is a
-  `_Generic` macro now).
+  `snd_soc_unregister_component_by_driver()`.
+- The registration callback depends on the kernel headers. On 7.3, `snd_soc_register_component` is a `_Generic` macro,
+  so the driver takes the address of `snd_soc_register_component_d`. On 7.4 it uses the
+  `snd_soc_register_component` function directly.
 - I²C `probe` without the `id` argument; `struct class` has no `owner`; class attribute callbacks take `const`.
 - `MODULE_IMPORT_NS(VFS_internal...)` dropped (the namespace no longer exists).
 - `MODULE_DEVICE_TABLE(of, …)` added, so the module autoloads from the device tree.
@@ -49,6 +53,9 @@ depmod -b "$ROOT" <release>
 
 (`make … M=$PWD modules_install INSTALL_MOD_PATH=$ROOT` does the same.) Release module tarballs already
 contain it.
+
+On the 7.4 test image, the sound card and both amplifiers registered on the tablet. That test did
+not cover speaker playback.
 
 ## Firmware it needs at run time — not here
 

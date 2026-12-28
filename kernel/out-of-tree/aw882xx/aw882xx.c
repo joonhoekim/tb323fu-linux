@@ -78,8 +78,8 @@ static struct aw_componet_codec_ops aw_componet_codec_ops = {
 	.codec_get_drvdata = snd_soc_component_get_drvdata,
 	.add_codec_controls = snd_soc_add_component_controls,
 	.unregister_codec = aw_unregister_component,
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
-	/* 7.3: snd_soc_register_component() is a _Generic macro now */
+#ifdef snd_soc_register_component
+	/* tb323fu: 7.3 selects the device entry point through _Generic. */
 	.register_codec = snd_soc_register_component_d,
 #else
 	.register_codec = snd_soc_register_component,
@@ -2004,9 +2004,10 @@ int aw882xx_hw_reset(struct aw882xx *aw882xx)
 	aw_dev_info(aw882xx->dev, "enter");
 
 	if (gpio_is_valid(aw882xx->reset_gpio)) {
-		gpio_set_value_cansleep(aw882xx->reset_gpio, 0);
+		/* tb323fu: retain the raw levels of the legacy GPIO calls. */
+		gpiod_set_raw_value_cansleep(gpio_to_desc(aw882xx->reset_gpio), 0);
 		mdelay(1);
-		gpio_set_value_cansleep(aw882xx->reset_gpio, 1);
+		gpiod_set_raw_value_cansleep(gpio_to_desc(aw882xx->reset_gpio), 1);
 		mdelay(2);
 	} else {
 		aw_dev_info(aw882xx->dev, "has no reset gpio");

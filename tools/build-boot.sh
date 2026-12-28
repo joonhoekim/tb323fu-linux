@@ -28,11 +28,11 @@
 # (boot_a holds Android's kernel while Android runs; it is the same image this
 # project keeps in boot_b as the way back, see android/README.md).
 #
-# Needs: clang/LLVM, make, python3; gen_init_cpio is built by the kernel
-# (OUT_DIR/usr/gen_init_cpio).
+# Needs the kernel build toolchain and python3. Linux 7.4 moved
+# gen_init_cpio from usr/ to scripts/.
 set -eo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-kt= out= stock= list= jobs=$(nproc 2>/dev/null || echo 4)
+kt='' out='' stock='' list='' jobs=$(nproc 2>/dev/null || echo 4)
 while getopts "k:o:s:i:j:" o; do
 	case $o in
 	k) kt=$OPTARG ;; o) out=$OPTARG ;; s) stock=$OPTARG ;; i) list=$OPTARG ;; j) jobs=$OPTARG ;;
@@ -49,8 +49,16 @@ out=$(cd "$out" && pwd)
 if [ -n "$list" ]; then
 	irf=$(sed -n 's/^CONFIG_INITRAMFS_SOURCE="\(.*\)"$/\1/p' "$out/.config")
 	[ -n "$irf" ] || { echo "CONFIG_INITRAMFS_SOURCE is not set in $out/.config"; exit 1; }
-	[ -x "$out/usr/gen_init_cpio" ] || make -C "$kt" ARCH=arm64 LLVM=1 O="$out" LOCALVERSION= usr/gen_init_cpio
-	(cd "$(dirname "$list")" && "$out/usr/gen_init_cpio" "$(basename "$list")") | gzip -9 > "$irf"
+	[[ "$irf" = /* ]] || irf="$out/$irf"
+	dir=scripts
+	if [ ! -f "$kt/scripts/gen_init_cpio.c" ] && [ -f "$kt/usr/gen_init_cpio.c" ]; then dir=usr; fi
+	gic="$out/$dir/gen_init_cpio"
+	[ -x "$gic" ] || make -C "$kt" ARCH=arm64 LLVM=1 O="$out" LOCALVERSION= "${dir}_gen_init_cpio"
+	tmp=$(mktemp "$irf.XXXXXX")
+	trap 'rm -f "$tmp"' EXIT
+	(cd "$(dirname "$list")" && "$gic" "$(basename "$list")") | gzip -9 > "$tmp"
+	mv "$tmp" "$irf"
+	trap - EXIT
 	echo "initramfs $irf ($(stat -c %s "$irf") bytes)"
 fi
 

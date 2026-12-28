@@ -26,27 +26,8 @@ the vendor's 1300.49 (qcom,mdss-dsi-panel-clockrate). Found with a review
 that pointed at the same bug fixed for the Legion Y700 Gen4 (SM8750),
 ac47870fd795 and follow-ups.
 ---
- .../drm/msm/disp/dpu1/dpu_encoder_phys_vid.c  |  4 ++--
- drivers/gpu/drm/msm/dsi/dsi_host.c            | 21 +++++++++++++------
- 2 files changed, 17 insertions(+), 8 deletions(-)
-
-diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c
-index ba810f26e..2ac517db5 100644
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c
-@@ -134,8 +134,8 @@ static void drm_mode_to_intf_timing_params(
- 		 * TODO: replace drm_dsc_get_bpp_int with logic to handle
- 		 * fractional part if there is fraction
- 		 */
--		timing->width = timing->width * drm_dsc_get_bpp_int(dsc) /
--				(dsc->bits_per_component * 3);
-+		timing->width = DIV_ROUND_UP(timing->width * drm_dsc_get_bpp_int(dsc),
-+					     dsc->bits_per_component * 3);
- 		timing->xres = timing->width;
- 		timing->dce_bytes_per_line = msm_dsc_get_bytes_per_line(dsc);
- 	}
 diff --git a/drivers/gpu/drm/msm/dsi/dsi_host.c b/drivers/gpu/drm/msm/dsi/dsi_host.c
-index d6bb2f482..81326f884 100644
+index 9bd4d004f7dcf14cf233f98a48385a2a3c48d3ab..841d10dd2654590417de06841f0fc8ffc01719e2 100644
 --- a/drivers/gpu/drm/msm/dsi/dsi_host.c
 +++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
 @@ -603,7 +603,7 @@ void dsi_link_clk_disable_v2(struct msm_dsi_host *msm_host)
@@ -110,7 +91,7 @@ index d6bb2f482..81326f884 100644
  	msm_host->byte_clk_rate = dsi_byte_clk_get_rate(&msm_host->base, is_bonded_dsi,
  							msm_host->mode);
  
-@@ -1659,6 +1667,7 @@ static void dsi_fifo_status(struct msm_dsi_host *msm_host)
+@@ -1661,6 +1669,7 @@ static void dsi_fifo_status(struct msm_dsi_host *msm_host)
  
  	/* fifo underflow, overflow */
  	if (status) {
@@ -118,6 +99,3 @@ index d6bb2f482..81326f884 100644
  		dsi_write(msm_host, REG_DSI_FIFO_STATUS, status);
  		msm_host->err_work_state |= DSI_ERR_STATE_FIFO;
  		if (status & DSI_FIFO_STATUS_CMD_MDP_FIFO_UNDERFLOW)
--- 
-2.47.3
-

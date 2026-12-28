@@ -1,4 +1,4 @@
-From 362dc499674595e16879cb2b40fbfd909d7b7d9e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Joonhoe Kim <26rote@gmail.com>
 Date: Sat, 26 Sep 2026 01:26:59 +0000
 Subject: [PATCH] wifi: ath12k + PCI/pwrctrl: WCN7860 ("peach",
@@ -23,21 +23,11 @@ and the host bridge comes up.
 
 [rebased onto 7.3: applied with fuzz (7.3 context: new QCC2072/IPQ5424 enum entries, qmi.c/qmi.h shifted)]
 ---
- drivers/net/wireless/ath/ath12k/core.h      |   1 +
- drivers/net/wireless/ath/ath12k/hw.h        |   1 +
- drivers/net/wireless/ath/ath12k/qmi.c       | 203 ++++++++++++++++++++
- drivers/net/wireless/ath/ath12k/qmi.h       |  21 ++
- drivers/net/wireless/ath/ath12k/wifi7/hal.c |   7 +
- drivers/net/wireless/ath/ath12k/wifi7/hw.c  |  87 +++++++++
- drivers/net/wireless/ath/ath12k/wifi7/pci.c |  22 +++
- drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.c    |   5 +
- 8 files changed, 347 insertions(+)
-
 diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
-index a98fc6e06..cec642591 100644
+index 99d71dab7c04cc5e686485f1b520171047d0f6c4..c5eefb6bc28c449e8eefd08819cec6bd35b8c336 100644
 --- a/drivers/net/wireless/ath/ath12k/core.h
 +++ b/drivers/net/wireless/ath/ath12k/core.h
-@@ -159,6 +159,7 @@ enum ath12k_hw_rev {
+@@ -158,6 +158,7 @@ enum ath12k_hw_rev {
  	ATH12K_HW_IPQ5332_HW10,
  	ATH12K_HW_QCC2072_HW10,
  	ATH12K_HW_IPQ5424_HW10,
@@ -46,7 +36,7 @@ index a98fc6e06..cec642591 100644
  
  #define ATH12K_IRQ_NUM_MAX 57
 diff --git a/drivers/net/wireless/ath/ath12k/hw.h b/drivers/net/wireless/ath/ath12k/hw.h
-index 011bb22e2..35a92415f 100644
+index 52558dd126a043163d51c65c6a247fdc8172692c..b5fbcefdb6cc37eb2e770df47972d0a0d894a84a 100644
 --- a/drivers/net/wireless/ath/ath12k/hw.h
 +++ b/drivers/net/wireless/ath/ath12k/hw.h
 @@ -96,6 +96,7 @@ struct ieee80211_rx_status;
@@ -58,7 +48,7 @@ index 011bb22e2..35a92415f 100644
  #define ATH12K_REGDB_FILE_NAME		"regdb.bin"
  
 diff --git a/drivers/net/wireless/ath/ath12k/qmi.c b/drivers/net/wireless/ath/ath12k/qmi.c
-index 280e50a1f..8c7c1936f 100644
+index 817bd820623d258e15a8d719e7d506e1513f6632..6baef96169cf1b96184f5cfff53bedf906f6f723 100644
 --- a/drivers/net/wireless/ath/ath12k/qmi.c
 +++ b/drivers/net/wireless/ath/ath12k/qmi.c
 @@ -1619,6 +1619,113 @@ static const struct qmi_elem_info qmi_wlanfw_bdf_download_resp_msg_v01_ei[] = {
@@ -175,7 +165,7 @@ index 280e50a1f..8c7c1936f 100644
  static const struct qmi_elem_info qmi_wlanfw_m3_info_req_msg_v01_ei[] = {
  	{
  		.data_type	= QMI_UNSIGNED_8_BYTE,
-@@ -3430,6 +3537,94 @@ int ath12k_qmi_wlanfw_aux_uc_info_send(struct ath12k_base *ab)
+@@ -3482,6 +3589,94 @@ int ath12k_qmi_wlanfw_aux_uc_info_send(struct ath12k_base *ab)
  	return ret;
  }
  
@@ -200,7 +190,7 @@ index 280e50a1f..8c7c1936f 100644
 +		ath12k_err(ab, "qmi failed to load qdss %s: %d\n", path, ret);
 +		return ret;
 +	}
-+	
++
 +	tmp = fw->data;
 +	remaining = fw->size;
 +
@@ -270,7 +260,7 @@ index 280e50a1f..8c7c1936f 100644
  static int ath12k_qmi_wlanfw_mode_send(struct ath12k_base *ab,
  				       enum ath12k_qmi_firmware_mode mode)
  {
-@@ -3835,6 +4030,14 @@ int ath12k_qmi_event_load_bdf(struct ath12k_qmi *qmi)
+@@ -3887,6 +4082,14 @@ int ath12k_qmi_event_load_bdf(struct ath12k_qmi *qmi)
  		}
  	}
  
@@ -279,17 +269,17 @@ index 280e50a1f..8c7c1936f 100644
 +		if (ret < 0) {
 +			ath12k_warn(ab, "qmi failed to send qdss info req: %d\n", ret);
 +			return ret;
-+		}		
++		}
 +	}
 +
  	return ret;
  }
  
 diff --git a/drivers/net/wireless/ath/ath12k/qmi.h b/drivers/net/wireless/ath/ath12k/qmi.h
-index 6da10f3cb..614e4fe15 100644
+index 1b1c88906f1e94ad36e84cedc5ceebd1c6b6449a..28ca7be46185cc057537cfa65f5fba4cac1c0b50 100644
 --- a/drivers/net/wireless/ath/ath12k/qmi.h
 +++ b/drivers/net/wireless/ath/ath12k/qmi.h
-@@ -514,6 +514,27 @@ struct qmi_wlanfw_bdf_download_resp_msg_v01 {
+@@ -518,6 +518,27 @@ struct qmi_wlanfw_bdf_download_resp_msg_v01 {
  	struct qmi_response_type_v01 resp;
  };
  
@@ -318,7 +308,7 @@ index 6da10f3cb..614e4fe15 100644
  #define QMI_WLANFW_M3_INFO_REQ_V01		0x003C
  
 diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hal.c b/drivers/net/wireless/ath/ath12k/wifi7/hal.c
-index a0a1902fb..744ac7b06 100644
+index a0a1902fb49152c35df3b6a9aff4cfa3a529bb9d..744ac7b06b62478627f58053fd49e0624a9f908a 100644
 --- a/drivers/net/wireless/ath/ath12k/wifi7/hal.c
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/hal.c
 @@ -43,6 +43,13 @@ static const struct ath12k_hw_version_map ath12k_wifi7_hw_ver_map[] = {
@@ -336,12 +326,12 @@ index a0a1902fb..744ac7b06 100644
  		.hal_ops = &hal_qcc2072_ops,
  		.hal_desc_sz = sizeof(struct hal_rx_desc_qcc2072),
 diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hw.c b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
-index 7b86f324b..ad85dd85f 100644
+index b1c17cc197dfd50bb456ec16ec3d6c1cf1c78211..a1d7d81db3564a463b69edb55b5bc8605b137ebf 100644
 --- a/drivers/net/wireless/ath/ath12k/wifi7/hw.c
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
-@@ -713,6 +713,93 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
- 
+@@ -723,6 +723,93 @@ static const struct ath12k_hw_params ath12k_wifi7_hw_params[] = {
  		.host_alloc_ml_id = true,
+ 		.advertise_iface_mac_pool = false,
  	},
 +	{
 +		.name = "wcn7860 hw2.0",
@@ -434,7 +424,7 @@ index 7b86f324b..ad85dd85f 100644
  		.name = "qcc2072 hw1.0",
  		.hw_rev = ATH12K_HW_QCC2072_HW10,
 diff --git a/drivers/net/wireless/ath/ath12k/wifi7/pci.c b/drivers/net/wireless/ath/ath12k/wifi7/pci.c
-index 6c96b52de..893474de4 100644
+index 6c96b52dec13155fd63439d4dcde82083f78e21a..893474de488dbbe956f9f0d11757aad6531b0d35 100644
 --- a/drivers/net/wireless/ath/ath12k/wifi7/pci.c
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/pci.c
 @@ -19,6 +19,7 @@
@@ -481,7 +471,7 @@ index 6c96b52de..893474de4 100644
  		ab->id.bdf_search = ATH12K_BDF_SEARCH_BUS_AND_BOARD;
  		ab_pci->msi_config = &ath12k_wifi7_msi_config[0];
 diff --git a/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.c b/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.c
-index c5ced8794..17fbf29ef 100644
+index f034fbcdee0491e0194bba50869dd48f7e9bc3ee..76116c5b13e54a30cfd2789966543137dbf9182c 100644
 --- a/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.c
 +++ b/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.c
 @@ -122,6 +122,11 @@ static const struct of_device_id pwrseq_pwrctrl_of_match[] = {
@@ -496,6 +486,3 @@ index c5ced8794..17fbf29ef 100644
  	{ }
  };
  MODULE_DEVICE_TABLE(of, pwrseq_pwrctrl_of_match);
--- 
-2.43.0
-

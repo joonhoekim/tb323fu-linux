@@ -1,12 +1,36 @@
 # Hardware status
 
-Lenovo Legion Tab Gen 5 / Legion Y700 5th Gen (TB323FU), mainline Linux 7.3 plus this project's patch series
-(the [newest stable kernel release](https://github.com/joonhoekim/tb323fu-linux/releases/latest); most rows were checked
-on development kernels with the same patches).
+Lenovo Legion Tab Gen 5 / Legion Y700 5th Gen (TB323FU). The [kernel series](../kernel/README.md) now targets
+mainline Linux 7.4. The [7.4 device test](#linux-74-device-test) covers a subset of the hardware. The feature tables
+retain results from Linux 7.3 and earlier kernels, including development builds. See
+[GitHub Releases](https://github.com/joonhoekim/tb323fu-linux/releases/latest) for published builds.
+
 Tested mostly with Debian 13 and GNOME 48 on the device, the guided install with Ubuntu 26.04 and GNOME 50, and booted
 with the other distributions in [distros.md](distros.md); the kernel itself does not depend on any of them.
 How fast it is compared with Android: [Performance](performance.md).
-Android firmware: everything here is on ZUI 18.0.12.104 ([other versions](firmware-updates.md#firmware-versions)).
+Android firmware for the feature tables was ZUI 18.0.12.104 ([other versions](firmware-updates.md#firmware-versions)).
+
+## Linux 7.4 device test
+
+The `7.4.0-tb323fu-t74` release candidate booted NixOS on the first try and passed all 37 device checks
+after the [memory, UFS and GPU tests](performance.md#linux-74-on-nixos).
+
+The unpublished `7.4.0-tb323fu-t74test1` build booted NixOS from UFS on the first try with the shared module image.
+All 37 device checks passed before suspend and after each wake. The test ended with a deliberate rollback to t73.
+
+| Check | Observed on t74test1 |
+|---|---|
+| Internal display and GPU | Both DSI frame counters advanced together at 120 → 60 → 30 → 120 Hz. Both underrun counters stayed at zero. The primary PLL mux read `0xc0`. EGL reported Adreno 840 before and after resume. |
+| Wi-Fi at 5 GHz | Initial association was at 5785 MHz with an 80 MHz channel. Three gateway ping runs each returned 160/160 packets. The first and last included two cycles each between a 19 dBm limit and automatic power. Peak latency in the middle run was 685 ms. No beacon loss or queue flush timeouts were logged. |
+| Suspend and Wi-Fi reconnect | RTC wake resumed the same boot in 2/2 s2idle cycles. Wi-Fi automatically reconnected at 2442 MHz both times. The 2.4 GHz gateway test returned 30/30 packets. The tester explicitly requested the return to 5785 MHz. |
+| Camera and audio | The GC08A8 and S5KJNS sensors, DW9719 focus driver, sound card and both speaker amplifiers registered. |
+| Binder | A private binderfs mount exposed `binder-control`. |
+
+The first resume logged one ath12k `failed to find rx desc for reinject` message. Each suspend logged a PCIe L2
+entry timeout and a phy0 power management warning, also seen on t73.
+
+The test did **not** cover camera capture or streaming, speaker playback, microphone recording,
+external displays, Waydroid or a long Wi-Fi soak. The results below apply to the kernels tested at the time.
 
 ## How to read this page
 
@@ -33,7 +57,7 @@ The installer modules in [tools/install/distros/](../tools/install/distros/READM
 Each ✅ comes from reproducing the feature on the device the same way every time: a scripted run that measures something
 (frame counters and CRCs for display modes, bit-exact comparison against a software decoder for video, battery current and
 temperatures for charging and thermal, repeated suspend cycles for suspend, traffic soaks for Wi-Fi), or a person watching
-or listening while a script drives the feature. After a large kernel rebase the whole table is re-checked.
+or listening while a script drives the feature. A kernel rebase needs a separate check of each feature.
 
 </details>
 
@@ -115,7 +139,7 @@ or listening while a script drives the feature. After a large kernel rebase the 
 | DisplayPort alt mode | ✅ | verified | 4 lanes HBR3 with pin assignment C: a 5120×2160 USB-C monitor at 75 Hz with its USB 2.0 hub; a TV through a USB-C to HDMI adapter at 4K 30. With an adapter that keeps USB 3 next to DisplayPort (pin assignment D), USB 3 stays at SuperSpeed (5 Gbit/s). Video was untested on that adapter[^dp] |
 | DisplayPort MST | 🟡 | verified | With the MST v10 backport, a Dell dock drove one external monitor at 1920×1080 60 Hz alongside the built-in display. Both displays resumed from s2idle 3/3 times on each of two development kernels (`mst10` and `mst10af3`), with 2 lanes at HBR3 and USB at 5 Gbit/s. Some USB devices reconnected on the first resume. Unplugging the dock left the built-in display active[^mst]. Daisy chains, 4K and audio over MST are untested |
 | DisplayPort audio | ✅ | verified | on `kernel-t62`, platform 0.4.9: sound on a DisplayPort monitor and on an HDMI monitor through a USB-C to HDMI cable, at the same time as the speakers; the PipeWire device follows plug and unplug. A stream pinned to the display output stops when the display is unplugged until the application is restarted ([#53](https://github.com/joonhoekim/tb323fu-linux/issues/53)). Over MST: untested |
-| UFS storage | ✅ | verified | multi-queue mode (patch 0119), kept over suspend (0128); fixes for a deadlock that rebooted the tablet after hours of use (0129) and for recovery after a controller reset (0141 and Linux 7.3). Numbers in [Performance](performance.md#storage) |
+| UFS storage | ✅ | verified | multi-queue mode (patch 0119), kept over suspend (0128). Linux 7.4 includes the fixes previously carried for a clock scaling deadlock that rebooted the tablet after hours of use (0129) and for recovery after a controller reset (0141, alongside a fix in Linux 7.3). Numbers in [Performance](performance.md#storage) |
 | microSD | ✅ | verified | 100 MHz by default: at 202 MHz the slot's BH201 retimer gives some cards CRC and I/O errors until it is calibrated ([#26](https://github.com/joonhoekim/tb323fu-linux/issues/26)); 1 GiB reads at about 47 MB/s. Writing 1 to `/sys/module/sd_retimer_o2/parameters/calibrate` calibrates the retimer at the next card insertion and runs the card at 202 MHz (about 90 MB/s), tried on two cards[^sd-cal]. Also used for the multiboot roots |
 | Multiboot (systems on microSD partitions) | ✅ | verified | the systems in [distros.md](distros.md) boot, picked by the initramfs (falls back to the internal root) |
 | Firewall (nftables, iptables-nft, firewalld) | ✅ | verified | firewalld including IPv6 reverse-path filtering, NixOS's default firewall; legacy iptables tables are not built |
@@ -129,7 +153,7 @@ or listening while a script drives the feature. After a large kernel rebase the 
 ## Known issues
 
 - **CPU cluster idle state left out of runtime idle** (patch 0118): with it the tablet reset when idle, without an error message. Leaving it out avoids that at the same idle power (on `kernel-t64`, about 7 hours idle at the login screen with the screen on passed without a reset); the cause in the cluster's power-down path is not fixed, and suspend still uses the state (knob: `/sys/module/cpuidle_psci_domain/parameters/allow_cluster_off`).
-- **8K HEVC 10-bit video does not decode**: with `kernel-t60` and older, hardware decoding of an 8K (7680×4320) HEVC Main10 stream resets the tablet; from `kernel-t61` (patch 0206) it fails with a decode error instead. 8K 8-bit HEVC, VP9 and AV1 (also 10-bit) decode fine; H.264 and encoding do not work at 8K.
+- **8K HEVC 10-bit video does not decode**: with `kernel-t60` and older, hardware decoding of an 8K (7680×4320) HEVC Main10 stream reset the tablet. Starting with `kernel-t61` (then patch 0206) it failed with a decode error instead. Linux 7.4 includes the address range restriction, but this stream was not retested on t74test1. Earlier tests decoded 8K 8-bit HEVC, VP9 and AV1 (also 10-bit). H.264 and encoding failed at 8K.
 - **Bypass charging** works; with the Charge Limit method the kernel battery `status` still reads "Charging" and the charger drops to 5 V (the Charge Current method keeps 9 V).
 - **Charging can stop below the limit**: the firmware stops at 5 V and resumes only when the limit is moved below the current charge and back; the helper's Restart Stalled Charging does this automatically. Cause not found.
 - **Modem**: a stalled modem start resets the whole SoC. The root filesystems mask `rmtfs` and `tqftpserv` or leave them out (see [distros.md](distros.md)).

@@ -56,14 +56,8 @@ circulation that only ever replaces what it reaps.
 
 Signed-off-by: Joonhoe Kim <26rote@gmail.com>
 ---
-Notes: the device results above are for the first revision, which warned
-"rx refill ring low" twice on every boot (the firmware taking the initial
-buffers into the MAC rings). This revision changes only the timer: a quiet
-initial fill up to the pool size, and the warning only without reap
-progress. It is compile-tested; the soak is to be repeated with it.
-
 diff --git a/drivers/net/wireless/ath/ath12k/debugfs.c b/drivers/net/wireless/ath/ath12k/debugfs.c
-index d54995b7a..12603f05f 100644
+index 12791e267d1a8bc2b473de9c172099445531b8e2..69f546420bd4df7544188043afd3a06aec2fc72b 100644
 --- a/drivers/net/wireless/ath/ath12k/debugfs.c
 +++ b/drivers/net/wireless/ath/ath12k/debugfs.c
 @@ -1032,7 +1032,11 @@ static ssize_t ath12k_debugfs_dump_device_dp_stats(struct file *file,
@@ -79,7 +73,7 @@ index d54995b7a..12603f05f 100644
  	static const char *rxdma_err[HAL_REO_ENTR_RING_RXDMA_ECODE_MAX] = {
  		[HAL_REO_ENTR_RING_RXDMA_ECODE_OVERFLOW_ERR] = "Overflow",
  		[HAL_REO_ENTR_RING_RXDMA_ECODE_MPDU_LEN_ERR] = "MPDU len",
-@@ -1210,6 +1214,31 @@ static ssize_t ath12k_debugfs_dump_device_dp_stats(struct file *file,
+@@ -1248,6 +1252,31 @@ static ssize_t ath12k_debugfs_dump_device_dp_stats(struct file *file,
  		len += scnprintf(buf + len, size - len, "\n");
  	}
  
@@ -112,10 +106,10 @@ index d54995b7a..12603f05f 100644
  
  	return ret;
 diff --git a/drivers/net/wireless/ath/ath12k/dp.c b/drivers/net/wireless/ath/ath12k/dp.c
-index f9b37d759..afb31d941 100644
+index 83f9edfabf6965f7e217937caeade09a76d9fe89..35a9047c770d2715307bcf11c195728cdbd00176 100644
 --- a/drivers/net/wireless/ath/ath12k/dp.c
 +++ b/drivers/net/wireless/ath/ath12k/dp.c
-@@ -1121,6 +1121,9 @@ static void ath12k_dp_cleanup(struct ath12k_base *ab)
+@@ -1127,6 +1127,9 @@ static void ath12k_dp_cleanup(struct ath12k_base *ab)
  	if (!dp->ab)
  		return;
  
@@ -126,13 +120,13 @@ index f9b37d759..afb31d941 100644
  				    HAL_WBM_IDLE_LINK, &dp->wbm_idle_ring);
  
 diff --git a/drivers/net/wireless/ath/ath12k/dp.h b/drivers/net/wireless/ath/ath12k/dp.h
-index bef0f2ba0..dc8001345 100644
+index 108e27dd5797af96e8e1a9b673a6cceed22cd0f5..efe3b7d182bf40f1ba9fbff9bfa979f48b07b4d9 100644
 --- a/drivers/net/wireless/ath/ath12k/dp.h
 +++ b/drivers/net/wireless/ath/ath12k/dp.h
-@@ -450,6 +450,15 @@ struct ath12k_device_dp_stats {
- 	u32 tx_enqueued[DP_TCL_NUM_RING_MAX];
+@@ -440,6 +440,15 @@ struct ath12k_device_dp_stats {
  	u32 tx_completed[DP_TCL_NUM_RING_MAX];
  	u32 reo_excep_msdu_buf_type;
+ 	u32 sent_to_stack[DP_REO_DST_RING_MAX][ATH12K_MAX_DEVICES];
 +	/* RX refill ring accounting */
 +	u32 rx_replenish_alloc_fail;
 +	u32 rx_replenish_map_fail;
@@ -145,7 +139,7 @@ index bef0f2ba0..dc8001345 100644
  };
  
  struct ath12k_dp {
-@@ -507,6 +516,20 @@ struct ath12k_dp {
+@@ -497,6 +506,20 @@ struct ath12k_dp {
  	spinlock_t tx_desc_lock[ATH12K_HW_MAX_QUEUES];
  
  	struct dp_rxdma_ring rx_refill_buf_ring;
@@ -167,7 +161,7 @@ index bef0f2ba0..dc8001345 100644
  	struct dp_srng rxdma_err_dst_ring[MAX_RXDMA_PER_PDEV];
  	struct dp_rxdma_mon_ring rxdma_mon_buf_ring;
 diff --git a/drivers/net/wireless/ath/ath12k/dp_rx.c b/drivers/net/wireless/ath/ath12k/dp_rx.c
-index 8fa0e90b4..f220c950d 100644
+index 36be543b7c50e21c7e430d4b2ebb10309d2e4af8..8ebf9ce56cb7cfe3f08d0711b3f58ef2ccdd4acf 100644
 --- a/drivers/net/wireless/ath/ath12k/dp_rx.c
 +++ b/drivers/net/wireless/ath/ath12k/dp_rx.c
 @@ -7,6 +7,7 @@
@@ -323,7 +317,7 @@ index 8fa0e90b4..f220c950d 100644
  static int ath12k_dp_rxdma_mon_buf_ring_free(struct ath12k_base *ab,
  					     struct dp_rxdma_mon_ring *rx_ring)
  {
-@@ -1592,6 +1692,7 @@ void ath12k_dp_rx_free(struct ath12k_base *ab)
+@@ -1587,6 +1687,7 @@ void ath12k_dp_rx_free(struct ath12k_base *ab)
  	struct dp_srng *srng;
  	int i;
  
@@ -331,11 +325,12 @@ index 8fa0e90b4..f220c950d 100644
  	ath12k_dp_srng_cleanup(ab, &dp->rx_refill_buf_ring.refill_buf_ring);
  
  	for (i = 0; i < ab->hw_params->num_rxdma_per_pdev; i++) {
-@@ -1760,12 +1861,21 @@ int ath12k_dp_rx_alloc(struct ath12k_base *ab)
+@@ -1757,12 +1858,22 @@ int ath12k_dp_rx_alloc(struct ath12k_base *ab)
  		}
  	}
  
-+	dp->rx_refill_fill_end = dp->rx_refill_posted + ATH12K_RX_DESC_COUNT(ab);
++	dp->rx_refill_fill_end = dp->rx_refill_posted +
++				 ath12k_dp_rx_desc_count(dp_params);
  	ret = ath12k_dp_rxdma_buf_setup(ab);
  	if (ret) {
  		ath12k_warn(ab, "failed to setup rxdma ring\n");
@@ -354,7 +349,7 @@ index 8fa0e90b4..f220c950d 100644
  }
  
 diff --git a/drivers/net/wireless/ath/ath12k/dp_rx.h b/drivers/net/wireless/ath/ath12k/dp_rx.h
-index 0660db070..aac28d4c5 100644
+index 82700474548a5b1d25fc842b554ae5951d16d613..bc465a68b6249ebb0e883da94be2e10dfb67c988 100644
 --- a/drivers/net/wireless/ath/ath12k/dp_rx.h
 +++ b/drivers/net/wireless/ath/ath12k/dp_rx.h
 @@ -225,6 +225,7 @@ void ath12k_dp_rx_pdev_reo_cleanup(struct ath12k_base *ab);
@@ -366,10 +361,10 @@ index 0660db070..aac28d4c5 100644
  void ath12k_dp_rx_pdev_free(struct ath12k_base *ab, int pdev_idx);
  void ath12k_dp_rx_reo_cmd_list_cleanup(struct ath12k_base *ab);
 diff --git a/drivers/net/wireless/ath/ath12k/wifi7/dp_rx.c b/drivers/net/wireless/ath/ath12k/wifi7/dp_rx.c
-index 95d87dd67..926635319 100644
+index a32c804403e8a0066df1f702e6027b983e87833e..7687295b5b30a2d281146c3a290b46d767e81f89 100644
 --- a/drivers/net/wireless/ath/ath12k/wifi7/dp_rx.c
 +++ b/drivers/net/wireless/ath/ath12k/wifi7/dp_rx.c
-@@ -789,9 +789,9 @@ int ath12k_wifi7_dp_rx_process(struct ath12k_dp *dp, int ring_id,
+@@ -801,9 +801,9 @@ int ath12k_wifi7_dp_rx_process(struct ath12k_dp *dp, int ring_id,
  
  	spin_unlock_bh(&srng->lock);
  
@@ -382,7 +377,7 @@ index 95d87dd67..926635319 100644
  	for (device_id = 0; device_id < ATH12K_MAX_DEVICES; device_id++) {
  		if (!num_buffs_reaped[device_id])
  			continue;
-@@ -802,6 +802,14 @@ int ath12k_wifi7_dp_rx_process(struct ath12k_dp *dp, int ring_id,
+@@ -814,6 +814,14 @@ int ath12k_wifi7_dp_rx_process(struct ath12k_dp *dp, int ring_id,
  		ath12k_dp_rx_bufs_replenish(partner_dp, rx_ring,
  					    &rx_desc_used_list[device_id],
  					    num_buffs_reaped[device_id]);

@@ -26,6 +26,14 @@ kernel/initramfs/build.sh -k out -b /path/to/busybox-static -m mods/lib/modules/
 # or: -l initramfs.list and pass that to tools/build-boot.sh -i
 ```
 
+Linux 7.4 builds `scripts/gen_init_cpio` when `CONFIG_BLK_DEV_INITRD=y`. In the build directory
+passed to `-k`, `build.sh` looks for that executable first, then `usr/gen_init_cpio` for older kernels.
+If neither is executable, it uses `HOSTCC` (default `cc`) to compile `source/scripts/gen_init_cpio.c`
+or, on older trees, `source/usr/gen_init_cpio.c` into a temporary directory.
+
+Run [`kernel/initramfs/test-build-modules.sh`](test-build-modules.sh) to check both tool layouts,
+the source fallback and the module list with and without `-m`. It needs no kernel build or squashfs-tools.
+
 Nothing third-party is stored here:
 
 - **busybox**: a static aarch64 build, e.g. Debian's `busybox-static` (`/bin/busybox`). The tested one is BusyBox 1.36.1.
@@ -71,7 +79,7 @@ root gets it on `/usr/lib/modules/<release>` and NixOS (no `/lib`) on a new `/li
 ```
 $ findmnt /lib/modules/$(uname -r)
 TARGET                                 SOURCE     FSTYPE   OPTIONS
-/usr/lib/modules/7.3.0-tb323fu-tNN /dev/loop0 squashfs ro,relatime,errors=continue
+/usr/lib/modules/7.4.0-tb323fu-tNN /dev/loop0 squashfs ro,relatime,errors=continue
 ```
 
 So every root runs exactly the modules of the kernel that booted, nothing is installed into the roots, and a kernel

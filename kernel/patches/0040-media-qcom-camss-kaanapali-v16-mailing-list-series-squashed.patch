@@ -1,4 +1,4 @@
-From 43e7a11a9c1a8e4c7d23ae4d16c1b7ee79d8b858 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Joonhoe Kim <26rote@gmail.com>
 Date: Sat, 26 Sep 2026 01:30:28 +0000
 Subject: [PATCH] media-qcom-camss-kaanapali-v16: mailing-list series
@@ -18,29 +18,9 @@ Subject: [PATCH] media-qcom-camss-kaanapali-v16: mailing-list series
 
 First author: Hangxiang Ma <hangxiang.ma@oss.qualcomm.com>
 ---
- .../bindings/media/qcom,kaanapali-camss.yaml  | 375 +++++++++
- .../bindings/phy/qcom,x1e80100-csi2-phy.yaml  |   4 +-
- arch/arm64/boot/dts/qcom/kaanapali.dtsi       | 731 ++++++++++++++++++
- drivers/media/platform/qcom/camss/Makefile    |   2 +
- .../platform/qcom/camss/camss-csid-gen4.c     | 391 ++++++++++
- .../media/platform/qcom/camss/camss-csid.h    |   9 +-
- .../platform/qcom/camss/camss-tpg-gen1.c      |  27 +-
- .../platform/qcom/camss/camss-vfe-gen4.c      | 197 +++++
- drivers/media/platform/qcom/camss/camss-vfe.c |   9 +-
- drivers/media/platform/qcom/camss/camss-vfe.h |   2 +
- drivers/media/platform/qcom/camss/camss.c     | 305 ++++++++
- drivers/media/platform/qcom/camss/camss.h     |   1 +
- .../qualcomm/phy-qcom-mipi-csi2-3ph-dphy.c    |  32 +-
- .../phy/qualcomm/phy-qcom-mipi-csi2-core.c    |   1 +
- drivers/phy/qualcomm/phy-qcom-mipi-csi2.h     |   2 +
- 15 files changed, 2073 insertions(+), 15 deletions(-)
- create mode 100644 Documentation/devicetree/bindings/media/qcom,kaanapali-camss.yaml
- create mode 100644 drivers/media/platform/qcom/camss/camss-csid-gen4.c
- create mode 100644 drivers/media/platform/qcom/camss/camss-vfe-gen4.c
-
 diff --git a/Documentation/devicetree/bindings/media/qcom,kaanapali-camss.yaml b/Documentation/devicetree/bindings/media/qcom,kaanapali-camss.yaml
 new file mode 100644
-index 000000000..5bbcd35f0
+index 0000000000000000000000000000000000000000..5bbcd35f053ca52906a08e2d990982351155a181
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/media/qcom,kaanapali-camss.yaml
 @@ -0,0 +1,375 @@
@@ -420,22 +400,19 @@ index 000000000..5bbcd35f0
 +        };
 +    };
 diff --git a/Documentation/devicetree/bindings/phy/qcom,x1e80100-csi2-phy.yaml b/Documentation/devicetree/bindings/phy/qcom,x1e80100-csi2-phy.yaml
-index dc64af97d..24ca06b97 100644
+index 1f1e2a4993b2aff9a1519640bc4e04ca98fa4baa..c71c099f7772efdd294d09e098ce5e65dc612562 100644
 --- a/Documentation/devicetree/bindings/phy/qcom,x1e80100-csi2-phy.yaml
 +++ b/Documentation/devicetree/bindings/phy/qcom,x1e80100-csi2-phy.yaml
-@@ -16,7 +16,9 @@ description:
- 
+@@ -17,6 +17,7 @@ description:
  properties:
    compatible:
--    const: qcom,x1e80100-csi2-phy
-+    enum:
-+      - qcom,kaanapali-csi2-phy
-+      - qcom,x1e80100-csi2-phy
- 
-   reg:
-     maxItems: 1
+     oneOf:
++      - const: qcom,kaanapali-csi2-phy
+       - const: qcom,x1e80100-csi2-phy
+       - items:
+           - const: qcom,glymur-csi2-phy
 diff --git a/arch/arm64/boot/dts/qcom/kaanapali.dtsi b/arch/arm64/boot/dts/qcom/kaanapali.dtsi
-index 3bb8a6494..f79020589 100644
+index 6e6cbe20f8afdaf8d8bcadbc5805b8a4f6189a17..068d057facccef64f55b80a0248f64acba23e135 100644
 --- a/arch/arm64/boot/dts/qcom/kaanapali.dtsi
 +++ b/arch/arm64/boot/dts/qcom/kaanapali.dtsi
 @@ -20,6 +20,7 @@
@@ -446,7 +423,7 @@ index 3bb8a6494..f79020589 100644
  #include <dt-bindings/phy/phy-qcom-qmp.h>
  #include <dt-bindings/power/qcom-rpmpd.h>
  #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
-@@ -3607,6 +3608,466 @@ usb_dp_qmpphy_dp_in: endpoint {
+@@ -3604,6 +3605,466 @@ usb_dp_qmpphy_dp_in: endpoint {
  			};
  		};
  
@@ -913,7 +890,7 @@ index 3bb8a6494..f79020589 100644
  		camcc: clock-controller@956d000 {
  			compatible = "qcom,kaanapali-camcc";
  			reg = <0x0 0x0956d000 0x0 0x80000>;
-@@ -4253,6 +4714,254 @@ tlmm: pinctrl@f100000 {
+@@ -4250,6 +4711,254 @@ tlmm: pinctrl@f100000 {
  			#interrupt-cells = <2>;
  			wakeup-parent = <&pdc>;
  
@@ -1168,7 +1145,7 @@ index 3bb8a6494..f79020589 100644
  			hub_i2c0_data_clk: hub-i2c0-data-clk-state {
  				/* SDA, SCL */
  				pins = "gpio66", "gpio67";
-@@ -6644,6 +7353,28 @@ pdp_tx: scp-sram-section@100 {
+@@ -6641,6 +7350,28 @@ pdp_tx: scp-sram-section@100 {
  		};
  	};
  
@@ -1198,7 +1175,7 @@ index 3bb8a6494..f79020589 100644
  		cpullc-0-0-thermal {
  			thermal-sensors = <&tsens0 0>;
 diff --git a/drivers/media/platform/qcom/camss/Makefile b/drivers/media/platform/qcom/camss/Makefile
-index 27898b3cc..b114ca37e 100644
+index 27898b3cc7d3c8f275567f81f0952e2a0e18f189..b114ca37e36e2d8debf1127b49dd704fa03b4511 100644
 --- a/drivers/media/platform/qcom/camss/Makefile
 +++ b/drivers/media/platform/qcom/camss/Makefile
 @@ -10,6 +10,7 @@ qcom-camss-objs += \
@@ -1219,7 +1196,7 @@ index 27898b3cc..b114ca37e 100644
  
 diff --git a/drivers/media/platform/qcom/camss/camss-csid-gen4.c b/drivers/media/platform/qcom/camss/camss-csid-gen4.c
 new file mode 100644
-index 000000000..bc52e4a11
+index 0000000000000000000000000000000000000000..bc52e4a1135cf22f47422c201d959a5acde41191
 --- /dev/null
 +++ b/drivers/media/platform/qcom/camss/camss-csid-gen4.c
 @@ -0,0 +1,391 @@
@@ -1615,7 +1592,7 @@ index 000000000..bc52e4a11
 +	.reg_update = csid_subdev_reg_update,
 +};
 diff --git a/drivers/media/platform/qcom/camss/camss-csid.h b/drivers/media/platform/qcom/camss/camss-csid.h
-index 5296b10f6..4f31ad303 100644
+index 5296b10f6bac839a3faa1039bdbf0fbbbe9456ac..4f31ad303c4e8c6351833d285b7204b0874cec01 100644
 --- a/drivers/media/platform/qcom/camss/camss-csid.h
 +++ b/drivers/media/platform/qcom/camss/camss-csid.h
 @@ -154,7 +154,13 @@ struct csid_device {
@@ -1642,7 +1619,7 @@ index 5296b10f6..4f31ad303 100644
  /*
   * csid_is_lite - Check if CSID is CSID lite.
 diff --git a/drivers/media/platform/qcom/camss/camss-tpg-gen1.c b/drivers/media/platform/qcom/camss/camss-tpg-gen1.c
-index d29de5f93..770a9e5d5 100644
+index d29de5f93c18ee3c1778dc0626e8c198f354eb1f..770a9e5d5ba5f0bc2206981e8fe02f2b55ca0b3d 100644
 --- a/drivers/media/platform/qcom/camss/camss-tpg-gen1.c
 +++ b/drivers/media/platform/qcom/camss/camss-tpg-gen1.c
 @@ -22,6 +22,7 @@
@@ -1702,7 +1679,7 @@ index d29de5f93..770a9e5d5 100644
  }
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe-gen4.c b/drivers/media/platform/qcom/camss/camss-vfe-gen4.c
 new file mode 100644
-index 000000000..d73d70898
+index 0000000000000000000000000000000000000000..d73d70898710a2127c606ac8459a1d8c747a2f7c
 --- /dev/null
 +++ b/drivers/media/platform/qcom/camss/camss-vfe-gen4.c
 @@ -0,0 +1,197 @@
@@ -1904,7 +1881,7 @@ index 000000000..d73d70898
 +	.vfe_wm_update = vfe_wm_update,
 +};
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe.c b/drivers/media/platform/qcom/camss/camss-vfe.c
-index 319d19158..826ab85a4 100644
+index ad09593f580280a26565ff94d8f5630deee998d8..0f9a8c0d8d641872d9a717dab3a35a75b7033e6a 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe.c
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.c
 @@ -353,6 +353,7 @@ static u32 vfe_src_pad_code(struct vfe_line *line, u32 sink_code,
@@ -1936,7 +1913,7 @@ index 319d19158..826ab85a4 100644
  	}
  
  	spin_unlock_irqrestore(&vfe->output_lock, flags);
-@@ -2013,6 +2017,7 @@ static int vfe_bpl_align_rdi(struct vfe_device *vfe)
+@@ -2010,6 +2014,7 @@ static int vfe_bpl_align_rdi(struct vfe_device *vfe)
  	case CAMSS_8550:
  	case CAMSS_8650:
  	case CAMSS_8775P:
@@ -1945,7 +1922,7 @@ index 319d19158..826ab85a4 100644
  		ret = 16;
  		break;
 diff --git a/drivers/media/platform/qcom/camss/camss-vfe.h b/drivers/media/platform/qcom/camss/camss-vfe.h
-index ae9dad353..c402ef170 100644
+index ae9dad353a3783cc0c9945e58167573b48441067..c402ef170c81bf3b9a26ff3d92db1d3a1b44329a 100644
 --- a/drivers/media/platform/qcom/camss/camss-vfe.h
 +++ b/drivers/media/platform/qcom/camss/camss-vfe.h
 @@ -133,6 +133,7 @@ struct vfe_isr_ops {
@@ -1965,10 +1942,10 @@ index ae9dad353..c402ef170 100644
  int vfe_get(struct vfe_device *vfe);
  void vfe_put(struct vfe_device *vfe);
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index 2123f6388..d017d794e 100644
+index f8e5cf9f3ff09e96d3b48cd5628489715385cc5c..12a18ec5ade14e1b75600e61286d0a1c7ba6093d 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
-@@ -34,6 +34,295 @@
+@@ -38,6 +38,295 @@
  
  static const struct parent_dev_ops vfe_parent_dev_ops;
  
@@ -2264,7 +2241,7 @@ index 2123f6388..d017d794e 100644
  static const struct camss_subdev_resources csiphy_res_8x16[] = {
  	/* CSIPHY0 */
  	{
-@@ -5507,6 +5796,21 @@ static void camss_remove(struct platform_device *pdev)
+@@ -5572,6 +5861,21 @@ static void camss_remove(struct platform_device *pdev)
  	camss_genpd_cleanup(camss);
  }
  
@@ -2286,7 +2263,7 @@ index 2123f6388..d017d794e 100644
  static const struct camss_resources msm8916_resources = {
  	.version = CAMSS_8x16,
  	.csiphy_res = csiphy_res_8x16,
-@@ -5740,6 +6044,7 @@ static const struct camss_resources x1e80100_resources = {
+@@ -5806,6 +6110,7 @@ static const struct camss_resources x1e80100_resources = {
  };
  
  static const struct of_device_id camss_dt_match[] = {
@@ -2295,7 +2272,7 @@ index 2123f6388..d017d794e 100644
  	{ .compatible = "qcom,msm8939-camss", .data = &msm8939_resources },
  	{ .compatible = "qcom,msm8953-camss", .data = &msm8953_resources },
 diff --git a/drivers/media/platform/qcom/camss/camss.h b/drivers/media/platform/qcom/camss/camss.h
-index 93d691c8a..2c7a0218a 100644
+index 7dc2fd9f03e0dc2ded8e4a603d6cfec4d8e6a62b..0551211f7948190a7cc2a2e7971e6c549f92ff60 100644
 --- a/drivers/media/platform/qcom/camss/camss.h
 +++ b/drivers/media/platform/qcom/camss/camss.h
 @@ -96,6 +96,7 @@ enum camss_version {
@@ -2307,7 +2284,7 @@ index 93d691c8a..2c7a0218a 100644
  };
  
 diff --git a/drivers/phy/qualcomm/phy-qcom-mipi-csi2-3ph-dphy.c b/drivers/phy/qualcomm/phy-qcom-mipi-csi2-3ph-dphy.c
-index 966d79c98..658a39463 100644
+index 966d79c98f9b21e1a235b8397c4c84b25d869427..658a39463104bedfa31d0ccb81fd9d34017e91a6 100644
 --- a/drivers/phy/qualcomm/phy-qcom-mipi-csi2-3ph-dphy.c
 +++ b/drivers/phy/qualcomm/phy-qcom-mipi-csi2-3ph-dphy.c
 @@ -19,7 +19,8 @@
@@ -2373,7 +2350,7 @@ index 966d79c98..658a39463 100644
  	.supply_names = (const char **)x1e_supplies,
  	.num_supplies = ARRAY_SIZE(x1e_supplies),
 diff --git a/drivers/phy/qualcomm/phy-qcom-mipi-csi2-core.c b/drivers/phy/qualcomm/phy-qcom-mipi-csi2-core.c
-index c0a4fa20e..aff9e66f0 100644
+index e04bde03e278c2ab286637247cc0d1c5e21c7c4b..06502be71e50b57c13e88fc5737ca77b2eb96c8e 100644
 --- a/drivers/phy/qualcomm/phy-qcom-mipi-csi2-core.c
 +++ b/drivers/phy/qualcomm/phy-qcom-mipi-csi2-core.c
 @@ -444,6 +444,7 @@ static int phy_qcom_mipi_csi2_probe(struct platform_device *pdev)
@@ -2385,7 +2362,7 @@ index c0a4fa20e..aff9e66f0 100644
  };
  MODULE_DEVICE_TABLE(of, phy_qcom_mipi_csi2_of_match_table);
 diff --git a/drivers/phy/qualcomm/phy-qcom-mipi-csi2.h b/drivers/phy/qualcomm/phy-qcom-mipi-csi2.h
-index 7e55ae007..2355a1db9 100644
+index 7e55ae00737047f2d0384728a9c98780851eec05..2355a1db9b941469325646ef81d0f70c6a2badc4 100644
 --- a/drivers/phy/qualcomm/phy-qcom-mipi-csi2.h
 +++ b/drivers/phy/qualcomm/phy-qcom-mipi-csi2.h
 @@ -51,6 +51,7 @@ struct mipi_csi2phy_device_regs {
@@ -2403,6 +2380,3 @@ index 7e55ae007..2355a1db9 100644
 +extern const struct mipi_csi2phy_soc_cfg mipi_csi2_dphy_3nm_kaanapali;
  
  #endif /* __PHY_QCOM_MIPI_CSI2_H__ */
--- 
-2.43.0
-

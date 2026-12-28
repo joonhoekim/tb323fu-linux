@@ -4,28 +4,26 @@ A patch series on top of a fixed upstream base. There is no kernel fork: clone t
 
 ## For reviewers
 
-The series by subsystem. Origin, author and status of each patch: [PROVENANCE.md](PROVENANCE.md).
+The 201 patches on Linux v7.4 are grouped by subsystem below. [PROVENANCE.md](PROVENANCE.md) lists their origins, authors and upstream status.
 
 | Area | Patches |
 |---|---|
-| Display: DPU, DSI, MDSS | 0007, 0008, 0009 (display clocks), 0023, 0029 (MDSS SMMU), 0032, 0050, 0052, 0065, 0079, 0081-0083 (INT2 GDSC), 0097, 0105, 0110 (idle refresh rate), 0216 (its timeouts at the slowest rate), 0229 (one flush per CTL per kickoff), 0131 (colour management without a modeset), 0257 (program PLL_SYSTEM_MUXES on the first PHY enable) |
+| Display: DPU, DSI, MDSS | 0007, 0008, 0009 (display clocks), 0023, 0029 (MDSS SMMU), 0032, 0050, 0052, 0065, 0079, 0081-0083 (INT2 GDSC), 0110 (idle refresh rate), 0216 (its timeouts at the slowest rate), 0229 (one flush per CTL per kickoff), 0131 (colour management without a modeset), 0257 (program PLL_SYSTEM_MUXES on the first PHY enable) |
 | DSI panel and backlight | 0019 (second DSI in the SoC DT), 0020, 0066, 0109 (NT36523 CSOT panel modes), 0142 (144 Hz), 0144 (physical size), 0247 (reset left alone when the panel is off, for the touch wake gesture), 0028 (AW99706 backlight) |
-| DisplayPort and the USB-C combo PHY | 0051, 0057, 0098, 0101, 0102, 0137 (no re-probe of a set-up sink), 0155 (a sink attached at boot), 0228 (HPD low after an unplug during suspend), 0157-0164 (IRQ_HPD events v8), 0165-0171 (MST prerequisites), 0172-0200 and 0202-0203 (MST v10), 0201 (mixer allocation), 0205 (plug tracking and SST PHY cleanup), 0138, 0139 (four-lane HBR3, e.g. 5120×2160 (21:9) at 75 Hz); PHY 0096, 0099, 0100, 0133 (DP-only mode across suspend); 0150, 0151 (DP PHY released after an unplug, so USB survives the next suspend) |
-| USB and Type-C | 0036 (NCM gadget), 0059 (USB GDSCs), 0060 (pmic_glink altmode), 0061 (UCSI), 0147 (UCSI leaves the mux to the altmode driver), 0104 (dwc3), 0231-0235 (eUSB2 PHY type, dwc3 wakeup interrupts for eUSB2), 0134 (FSA4480 in DP-only modes), 0211-0213 (dwc3 UTMI clock in DP-only modes, v4 as sent upstream) |
+| DisplayPort and the USB-C combo PHY | 0051, 0057, 0098, 0101, 0102, 0137 (no re-probe of a set-up sink), 0155 (a sink attached at boot), 0228 (HPD low after an unplug during suspend), 0157-0164 (IRQ_HPD events v8), 0172-0200 and 0202-0203 (MST v10), 0201 (mixer allocation), 0205 (plug tracking and SST PHY cleanup), 0138, 0139 (four-lane HBR3, e.g. 5120×2160 (21:9) at 75 Hz), 0096, 0099, 0100, 0133 (DP-only mode across suspend), 0150, 0151 (DP PHY released after an unplug, so USB survives the next suspend) |
+| USB and Type-C | 0059 (USB GDSCs), 0061 (UCSI), 0104 (dwc3), 0231-0235 (eUSB2 PHY type, dwc3 wakeup interrupts for eUSB2), 0211-0213 (dwc3 UTMI clock in DP-only modes, v4 as sent upstream) |
 | Power, charging, ADC | 0033, 0107, 0132 (qcom_battmgr), 0039 (PMIC5 Gen4 ADC) |
-| Audio | 0034, 0035, 0037 (ASoC), 0075-0077 (GPR/APM), 0207 (DisplayPort audio link); the amplifier driver is [out of tree](#out-of-tree-module) |
-| Camera | 0013-0018 (CSI2 PHY, linux-next), 0040, 0042, 0043 (CAMSS), 0041, 0045 (sensors), 0044 (CCI pull-up), 0047 (focus motor), 0063, 0064, 0074 (camera PLL), 0116, 0249 (rear gain range), 0251 (restore the saved focus on resume), 0252 (GT9764 final step timing) |
-| Video (iris) | 0084-0095, 0111, 0112, 0206 (no internal buffer in the IOVA range the firmware cannot address; 8K HEVC 10-bit used to reset the tablet), 0255 (allocate the intra block copy buffer only for AV1), 0256 (Iris4 AV1 line buffer sizing for 10-bit 128×128 superblocks) |
-| GPU | 0001-0006 (GPU DT, queued for v7.4), 0010 and its revert 0080, 0227 (DDR votes at 826-1000 MHz, the downstream bus maxima), 0253 (report the 64 MiB GMEM base on A8xx), 0254 (record the idle timestamp before queuing devfreq work) |
+| Audio | 0034, 0035 (ASoC), 0075-0077 (GPR/APM), 0207 (DisplayPort audio link) and the [out-of-tree amplifier driver](#out-of-tree-module) |
+| Camera | 0040 (CAMSS), 0045 (S5KJNS and GC08A8 sensors), 0047 (focus motor), 0063 (rear color filter order), 0064 (orientation and rotation), 0116 (CAMSS bandwidth vote), 0249 (rear gain range), 0251 (restore the saved focus on resume), 0252 (GT9764 final step timing) |
+| Video (iris) | 0084-0089, 0091-0095, 0111, 0112, 0255 (allocate the intra block copy buffer only for AV1), 0256 (Iris4 AV1 line buffer sizing for 10-bit 128×128 superblocks) |
+| GPU | 0227 (DDR votes at 826-1000 MHz, the downstream bus maxima) |
 | CPU idle and capacity | 0031, 0106, 0118 (PSCI domains and cluster idle), 0117 (capacity-dmips-mhz) |
 | Thermal | 0108 |
-| Storage (UFS, microSD) | 0119 (MCQ: multiple I/O queues), 0128 (keeps the MCQ state over suspend), 0129 (clock scaling deadlock), 0141 (MCQ interrupts after an error-handler reset); microSD 0152 (keeps the card when its extension registers or cache enable fail), 0215 (pads at 6 mA, as the stock firmware), 0224-0226 (BH201 retimer: the slot at 100 MHz by default, calibrated to 202 MHz with `sd_retimer_o2.calibrate=1`) |
+| Storage (UFS, microSD) | 0119 (UFS multiple I/O queues), 0128 (keeps the queue state over suspend), 0152 (keeps the microSD card when its extension registers or cache enable fail), 0215 (pads at 6 mA, as the stock firmware), 0224-0226 (BH201 retimer: the slot at 100 MHz by default, calibrated to 202 MHz with `sd_retimer_o2.calibrate=1`) |
 | Memory bus scaling | 0120-0127 (memlat in CPUCP firmware over the SCMI Qualcomm vendor protocol: DDR, LLCC, DDR_QOS), 0250 (the read-back not polled by default) |
 | Clocks and power domains | 0046, 0072, 0073, 0103 |
-| Wi-Fi, Bluetooth, PCIe | 0024, 0058, 0113, 0209, 0210 (ath12k; 0209-0210: a fixed permanent MAC address), 0258 (restore WCN7860 reception after 5 GHz power limit changes), 0030, 0130 (Bluetooth), 0049, 0056 (PCIe), 0078 |
-| Remoteproc and QRTR | 0114 (QRTR name service; the modem) |
+| Wi-Fi, Bluetooth, PCIe | 0024 (WCN7860 support), 0058, 0113 (ath12k RX refill ring), 0209-0210 (a fixed permanent MAC address), 0258 (restore WCN7860 reception after 5 GHz power limit changes), 0030, 0130 (Bluetooth), 0049 (PCIe), 0078 (active-low WCN7860 WAKE) |
 | Input, haptics, LEDs | 0025-0027, 0053 (NT36536 touch and pen), 0248 (opt-in double tap to wake), 0143, 0145, 0146, 0153 (Tab Pen Plus report formats, pressure range, tilt axes), 0217-0222, 0240-0245 (AW86937 haptics: AUTO_BST/VBAT fix, DT boost voltage and 170 Hz LRA, AW86937 analog init, 170 Hz waveform bank and native one-shot FF, board DT, a stop for a rumble replaced by a delayed click), 0048, 0154 (AW22127 LED ring: color effects, zones, LED current), 0246 (the folio cover Hall switch as a lid switch on GPIO 65) |
-| Storage | 0012 (UFS) |
 | Virtual machines (Gunyah host) | 0237 (`/dev/gunyah` from the Android common kernel), 0239 (VMs with shared, not lent, memory), 0238 (large ones) |
 | Board device tree, config, boot | 0236 (the Gunyah watchdog in place of the emulated APSS one, which never resets the SoC), 0230 (the DCC TPDM marked failed: reading its ID hangs boot on newer firmware), 0054 (board DTs), 0055 (config fragments), 0148 (no `no_console_suspend`), 0156 (dwc3 glue built in), 0214 (system clock not set from the PMIC RTC), 0011 (defconfig fragment), 0021 (built-in DTB), 0022 (boot progress marks, debug) |
 
@@ -33,7 +31,7 @@ The **Status** column of PROVENANCE.md says where a patch stands upstream:
 
 | Status | Means |
 |---|---|
-| upstream, upstream (linux-next), upstream (queued for v7.4) | already merged upstream or queued in a maintainer tree; carried until the base includes it |
+| upstream, upstream (linux-next) | already merged upstream or queued in a maintainer tree. Carried until the base includes it |
 | pending upstream | someone else's series on the mailing list, not merged yet |
 | community, not upstream | from a community tree ([kaanapali-mainline](https://github.com/kaanapali-mainline/linux), [infiniti-mainline](https://github.com/infiniti-mainline/linux)), not posted upstream |
 | Android common kernel, not upstream | from the [Android common kernel](https://android.googlesource.com/kernel/common/), whose driver was not merged upstream |
@@ -47,17 +45,19 @@ The **Status** column of PROVENANCE.md says where a patch stands upstream:
 
 ## Base
 
-- **Upstream:** torvalds/linux `v7.3` (`c03c1a14507dfaf8b856c2608f9ac216021fc222`).
-- **Carried on top, as patches in this series:** the qcom `arm64-for-7.4` kaanapali GPU device tree (0001-0006), picks from the
-  [kaanapali-mainline](https://github.com/kaanapali-mainline/linux) community tree (0007-0011), linux-next `next-20260925` picks (0012-0018),
-  and further community / mailing-list work — every patch's origin is listed in [PROVENANCE.md](PROVENANCE.md).
+The base is torvalds/linux `v7.4` (`87b69755cfd30f028f8f8822a7f1ea88036f7d88`).
+Of the 243 patches on v7.3, 172 carry over unchanged and 29 were adapted. The new base already provides
+40 changes and the remaining two patches cancelled each other out. The retained patches keep their numbers.
+
+Start from a clean tree and use only the current `patches/`. For example, the old QFPROM patch still applies
+but duplicates the Kaanapali node in v7.4 and breaks the device tree build.
 
 ## Reproduce the tree
 
 ```sh
-git clone --depth 1 -b v7.3 https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git linux-tb323fu
-cd linux-tb323fu
-git am /path/to/tb323fu-linux/kernel/patches/*.patch        # all of them, in order
+git clone --depth 1 -b v7.4 https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git linux-tb323fu &&
+    cd linux-tb323fu &&
+    git am /path/to/tb323fu-linux/kernel/patches/*.patch
 ```
 
 ## Configuration
@@ -71,7 +71,7 @@ git am /path/to/tb323fu-linux/kernel/patches/*.patch        # all of them, in or
 | `baldur-kexec.fragment` | variant for kexec images started from Android (bring-up only) |
 | `baldur-netfilter.fragment` | netfilter for distribution firewalls and containers (iptables-nft, firewalld, ipset), merged after the display fragment; see below |
 | `baldur-extra.fragment` | merged last: everyday devices and file systems (exFAT, NTFS, btrfs, game controllers, UAS, tethering), Waydroid's binderfs, MGLRU, zswap, BTF/kprobes/ftrace, and virtual devices for automated tests (vkms, dummy sound, dummy USB, vivid). Modules load only when used; the file lists what is built in |
-| `reference.config` | the full `.config` of a release kernel (its header names which), for comparison |
+| `reference.config` | a full kernel configuration for comparison. Check `CONFIG_LOCALVERSION` for the build it came from |
 
 Patch 0055 also adds the fragments to the tree (`arch/arm64/configs/`), as they were when it was written. The
 copies here are the current ones, and have `CONFIG_INITRAMFS_SOURCE` blanked — set it to your own initramfs (built with [`initramfs/build.sh`](initramfs/)); the version inside patch 0055 still names the path of the original build machine.
@@ -87,18 +87,35 @@ zones/labels, ARP tables.
 
 </details>
 
-`kaanapali-oneplus-infiniti_defconfig` is itself a fragment on top of the arm64 `defconfig`, so the order is:
+The v7.4 Binder driver includes binderfs and depends on Rust. The extra fragment requests `CONFIG_RUST=y`
+and `CONFIG_ANDROID_BINDER_IPC_RUST=y`. Install rustc with matching Rust library sources, rustfmt, bindgen
+and libclang. The [device test](../docs/hardware-status.md#linux-74-device-test) used Clang and libclang
+23.1.6, LLD and other LLVM utilities from LLVM 18, rustc 1.99.1 and bindgen 0.72.1.
+
+`kaanapali-oneplus-infiniti_defconfig` is itself a fragment on top of the arm64 `defconfig`. Choose a unique
+`CONFIG_LOCALVERSION` for each build and pass an empty `LOCALVERSION=` to make so the module directory matches
+the kernel release. Finish `dtbs` before starting `Image` because `builtin_fdt.o` embeds the display DTB.
 
 ```sh
-make ARCH=arm64 LLVM=1 O=out defconfig
-C=/path/to/tb323fu-linux/kernel/config
+T=/path/to/tb323fu-linux
+(
+set -e
+C="$T/kernel/config"
+make ARCH=arm64 LLVM=1 O=out LOCALVERSION= rustavailable
+make ARCH=arm64 LLVM=1 O=out LOCALVERSION= defconfig
+set -- "$C/baldur.fragment" "$C/baldur-display.fragment" "$C/baldur-netfilter.fragment" "$C/baldur-extra.fragment"
 scripts/kconfig/merge_config.sh -m -O out out/.config \
-    arch/arm64/configs/kaanapali-oneplus-infiniti_defconfig \
-    $C/baldur.fragment $C/baldur-display.fragment $C/baldur-netfilter.fragment \
-    $C/baldur-extra.fragment
-make ARCH=arm64 LLVM=1 O=out olddefconfig
-make ARCH=arm64 LLVM=1 O=out -j"$(nproc)" Image dtbs modules
+    arch/arm64/configs/kaanapali-oneplus-infiniti_defconfig "$@"
+scripts/config --file out/.config --set-str LOCALVERSION -tb323fu-mybuild1
+make ARCH=arm64 LLVM=1 O=out LOCALVERSION= olddefconfig
+python3 "$T/tools/kernel-config-check.py" out/.config "$@"
+make ARCH=arm64 LLVM=1 O=out LOCALVERSION= -j"$(nproc)" dtbs
+make ARCH=arm64 LLVM=1 O=out LOCALVERSION= -j"$(nproc)" Image modules headers_install
+)
 ```
+
+This first link produces `modules.builtin` for module installation. Follow the [manual build](../docs/install-manual.md#3b-build-it-yourself)
+to install the modules, build the initramfs and link the final Image.
 
 ## Out-of-tree module
 
@@ -106,8 +123,8 @@ The speakers need the Awinic aw882xx amplifier driver, which is not in upstream 
 [`out-of-tree/aw882xx/`](out-of-tree/aw882xx/); build it against the same kernel build and install it in `extra/`:
 
 ```sh
-make -C linux-tb323fu O=out ARCH=arm64 LLVM=1 LOCALVERSION= M=$PWD/kernel/out-of-tree/aw882xx CONFIG_SND_SOC_AW882XX=m \
-    INSTALL_MOD_PATH=$PWD/mods INSTALL_MOD_DIR=extra modules modules_install
+make O=out ARCH=arm64 LLVM=1 LOCALVERSION= M="$T/kernel/out-of-tree/aw882xx" CONFIG_SND_SOC_AW882XX=m \
+    INSTALL_MOD_PATH="$PWD/mods" INSTALL_MOD_DIR=extra INSTALL_MOD_STRIP=1 modules modules_install
 # -> mods/lib/modules/<release>/extra/snd-soc-aw882xx.ko, then depmod
 ```
 

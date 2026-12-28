@@ -1,4 +1,4 @@
-From 684ef23fa57fa8b6986b8c6733baa9fbba8b4ac9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Abhinav Kumar <quic_abhinavk@quicinc.com>
 Date: Tue, 8 Dec 2026 19:05:48 +0800
 Subject: [PATCH] drm/msm/dp: enable MST on capable sinks
@@ -22,13 +22,8 @@ count drops to zero.
 Signed-off-by: Abhinav Kumar <quic_abhinavk@quicinc.com>
 Signed-off-by: Yongxing Mou <yongxing.mou@oss.qualcomm.com>
 ---
- drivers/gpu/drm/msm/dp/dp_display.c | 59 ++++++++++++++++++++++++-----
- drivers/gpu/drm/msm/dp/dp_mst_drm.c | 15 ++++++++
- drivers/gpu/drm/msm/dp/dp_mst_drm.h |  1 +
- 3 files changed, 66 insertions(+), 9 deletions(-)
-
 diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
-index ebcdc6b3a..db74c29b2 100644
+index 1899491bc9be29147fcd9fd71e920537fd208692..da2129270b824f03631a551321613b3a3a2502cd 100644
 --- a/drivers/gpu/drm/msm/dp/dp_display.c
 +++ b/drivers/gpu/drm/msm/dp/dp_display.c
 @@ -14,6 +14,7 @@
@@ -37,9 +32,9 @@ index ebcdc6b3a..db74c29b2 100644
  #include <drm/display/drm_hdmi_audio_helper.h>
 +#include <drm/display/drm_dp_mst_helper.h>
  #include <drm/drm_edid.h>
+ #include <drm/drm_panel.h>
  
- #include "msm_drv.h"
-@@ -278,10 +279,37 @@ static int msm_dp_display_lttpr_init(struct msm_dp_display_private *dp, u8 *dpcd
+@@ -279,10 +280,37 @@ static int msm_dp_display_lttpr_init(struct msm_dp_display_private *dp, u8 *dpcd
  	return lttpr_count;
  }
  
@@ -77,7 +72,7 @@ index ebcdc6b3a..db74c29b2 100644
  	int rc = 0;
  	u8 dpcd[DP_RECEIVER_CAP_SIZE];
  	const struct drm_edid *drm_edid = NULL;
-@@ -298,14 +326,19 @@ static int msm_dp_display_process_hpd_high(struct msm_dp_display_private *dp)
+@@ -299,14 +327,19 @@ static int msm_dp_display_process_hpd_high(struct msm_dp_display_private *dp)
  	if (rc)
  		goto end;
  
@@ -104,7 +99,7 @@ index ebcdc6b3a..db74c29b2 100644
  	}
  
  	msm_dp_link_process_request(dp->link);
-@@ -327,6 +360,9 @@ static int msm_dp_display_process_hpd_high(struct msm_dp_display_private *dp)
+@@ -328,6 +361,9 @@ static int msm_dp_display_process_hpd_high(struct msm_dp_display_private *dp)
  	 */
  	msm_dp_link_psm_config(dp->link, &dp->link->link_caps, false);
  
@@ -114,7 +109,7 @@ index ebcdc6b3a..db74c29b2 100644
  	msm_dp_link_reset_phy_params_vx_px(dp->link);
  
  	dp->sink_configured = drm_edid;
-@@ -521,7 +557,7 @@ static int msm_dp_hpd_unplug_handle(struct msm_dp_display_private *dp)
+@@ -523,7 +559,7 @@ static int msm_dp_hpd_unplug_handle(struct msm_dp_display_private *dp)
  		drm_edid_connector_update(dp->msm_dp_display.connector, NULL);
  
  	/* triggered by irq_hdp with sink_count = 0 */
@@ -123,7 +118,7 @@ index ebcdc6b3a..db74c29b2 100644
  		msm_dp_display_host_phy_exit(dp);
  
  	/*
-@@ -534,6 +570,11 @@ static int msm_dp_hpd_unplug_handle(struct msm_dp_display_private *dp)
+@@ -536,6 +572,11 @@ static int msm_dp_hpd_unplug_handle(struct msm_dp_display_private *dp)
  						 dp->panel->dpcd,
  						 dp->panel->downstream_ports);
  
@@ -135,7 +130,7 @@ index ebcdc6b3a..db74c29b2 100644
  	/* signal the disconnect event early to ensure proper teardown */
  	msm_dp_display_handle_plugged_change(&dp->msm_dp_display, false);
  
-@@ -1729,7 +1770,7 @@ void msm_dp_display_unprepare(struct msm_dp *msm_dp_display)
+@@ -1733,7 +1774,7 @@ void msm_dp_display_unprepare(struct msm_dp *msm_dp_display)
  
  	msm_dp_ctrl_off_link(dp->ctrl, dp->panel);
  
@@ -145,7 +140,7 @@ index ebcdc6b3a..db74c29b2 100644
  		msm_dp_ctrl_reinit_phy(dp->ctrl);
  	else
 diff --git a/drivers/gpu/drm/msm/dp/dp_mst_drm.c b/drivers/gpu/drm/msm/dp/dp_mst_drm.c
-index d0cb9f943..0347a9456 100644
+index d0cb9f9434080f0e7ffbaf7d0bb8c022c5276ecd..0347a9456d62d12a0cba4c030383289b66aa4261 100644
 --- a/drivers/gpu/drm/msm/dp/dp_mst_drm.c
 +++ b/drivers/gpu/drm/msm/dp/dp_mst_drm.c
 @@ -383,6 +383,21 @@ int msm_dp_mst_attach_encoder(struct msm_dp *dp_display, unsigned int stream_id,
@@ -171,7 +166,7 @@ index d0cb9f943..0347a9456 100644
  {
  	int rc;
 diff --git a/drivers/gpu/drm/msm/dp/dp_mst_drm.h b/drivers/gpu/drm/msm/dp/dp_mst_drm.h
-index 7de3544ea..4f2848c34 100644
+index 7de3544ea89ad84de840bd11a52770ac459c7c1a..4f2848c34fdebd7f946ac290e5d3e066366b9736 100644
 --- a/drivers/gpu/drm/msm/dp/dp_mst_drm.h
 +++ b/drivers/gpu/drm/msm/dp/dp_mst_drm.h
 @@ -12,6 +12,7 @@ int msm_dp_mst_mgr_init(struct msm_dp *dp_display, struct msm_dp_link *link,

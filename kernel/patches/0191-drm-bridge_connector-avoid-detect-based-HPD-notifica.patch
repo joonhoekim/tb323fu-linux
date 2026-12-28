@@ -1,4 +1,4 @@
-From ab4a1dfa896355fe298ebfa0d891ce5620b73123 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Yongxing Mou <yongxing.mou@oss.qualcomm.com>
 Date: Tue, 8 Dec 2026 19:05:44 +0800
 Subject: [PATCH] drm/bridge_connector: avoid detect-based HPD notifications
@@ -20,16 +20,13 @@ DisplayPort connectors without an HPD source.
 
 Signed-off-by: Yongxing Mou <yongxing.mou@oss.qualcomm.com>
 ---
- drivers/gpu/drm/display/drm_bridge_connector.c | 5 ++++-
- 1 file changed, 4 insertions(+), 1 deletion(-)
-
 diff --git a/drivers/gpu/drm/display/drm_bridge_connector.c b/drivers/gpu/drm/display/drm_bridge_connector.c
-index c485741be..ebd176154 100644
+index 1d4502126bff37d6573bef8c748ebaf2902c6f95..dbe874d26911b821e73b18ff69837ffadfbeb4a4 100644
 --- a/drivers/gpu/drm/display/drm_bridge_connector.c
 +++ b/drivers/gpu/drm/display/drm_bridge_connector.c
-@@ -237,7 +237,10 @@ drm_bridge_connector_detect(struct drm_connector *connector, bool force)
- 		if (hdmi)
- 			drm_atomic_helper_connector_hdmi_hotplug(connector, status);
+@@ -315,7 +315,10 @@ static int drm_bridge_connector_detect_ctx(struct drm_connector *connector,
+ 				return ret;
+ 		}
  
 -		drm_bridge_connector_hpd_notify(connector, status, DRM_CONNECTOR_NO_EXTRA_STATUS);
 +		if (connector->connector_type != DRM_MODE_CONNECTOR_DisplayPort ||

@@ -1,4 +1,4 @@
-From 1db20e4ce27dabe49f88f550944e9f64e7ea996b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Sibi Sankar <sibi.sankar@oss.qualcomm.com>
 Date: Fri, 24 Jul 2026 12:48:12 +0530
 Subject: [PATCH] PM / devfreq: Introduce the QCOM SCMI Memlat devfreq
@@ -33,18 +33,11 @@ Signed-off-by: Sibi Sankar <sibi.sankar@oss.qualcomm.com>
 Co-developed-by: Pragnesh Papaniya <pragnesh.papaniya@oss.qualcomm.com>
 Signed-off-by: Pragnesh Papaniya <pragnesh.papaniya@oss.qualcomm.com>
 ---
- MAINTAINERS                                |    8 +
- drivers/devfreq/Kconfig                    |   15 +
- drivers/devfreq/Makefile                   |    1 +
- drivers/devfreq/scmi-qcom-memlat-devfreq.c | 1331 ++++++++++++++++++++
- 4 files changed, 1355 insertions(+)
- create mode 100644 drivers/devfreq/scmi-qcom-memlat-devfreq.c
-
 diff --git a/MAINTAINERS b/MAINTAINERS
-index a95e897f9..3ead7cbc4 100644
+index 96de40aee5616b19b1f662af20a619c52040ffc4..775ef1a6da8fe30a2ea080c047f26e219a360745 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -22619,6 +22619,14 @@ F:	Documentation/networking/device_drivers/cellular/qualcomm/rmnet.rst
+@@ -23268,6 +23268,14 @@ F:	Documentation/networking/device_drivers/cellular/qualcomm/rmnet.rst
  F:	drivers/net/ethernet/qualcomm/rmnet/
  F:	include/linux/if_rmnet.h
  
@@ -56,11 +49,11 @@ index a95e897f9..3ead7cbc4 100644
 +S:	Maintained
 +F:	drivers/devfreq/scmi-qcom-memlat-devfreq.c
 +
- QUALCOMM TEE (QCOMTEE) DRIVER
- M:	Amirreza Zarrabi <amirreza.zarrabi@oss.qualcomm.com>
- L:	linux-arm-msm@vger.kernel.org
+ QUALCOMM SPMI CONTROLLER (PMIC ARBITER) DRIVER
+ M:	Abel Vesa <abelvesa@kernel.org>
+ M:	David Collins <david.collins@oss.qualcomm.com>
 diff --git a/drivers/devfreq/Kconfig b/drivers/devfreq/Kconfig
-index 2caa87554..fdf6484fc 100644
+index 2caa875549141a731c04f416946ac955670c2cd2..fdf6484fc72c902bb3ab926b8d28859ca2c68305 100644
 --- a/drivers/devfreq/Kconfig
 +++ b/drivers/devfreq/Kconfig
 @@ -169,6 +169,21 @@ config ARM_SUN8I_A33_MBUS_DEVFREQ
@@ -86,7 +79,7 @@ index 2caa87554..fdf6484fc 100644
  
  endif # PM_DEVFREQ
 diff --git a/drivers/devfreq/Makefile b/drivers/devfreq/Makefile
-index cde57c8cd..b11f94e2f 100644
+index cde57c8cda764dc50b8f733c89557923959c593f..b11f94e2f48556d7bae2cd17768aea46a3fefaf3 100644
 --- a/drivers/devfreq/Makefile
 +++ b/drivers/devfreq/Makefile
 @@ -17,6 +17,7 @@ obj-$(CONFIG_ARM_MEDIATEK_CCI_DEVFREQ)	+= mtk-cci-devfreq.o
@@ -99,7 +92,7 @@ index cde57c8cd..b11f94e2f 100644
  obj-$(CONFIG_PM_DEVFREQ_EVENT)		+= event/
 diff --git a/drivers/devfreq/scmi-qcom-memlat-devfreq.c b/drivers/devfreq/scmi-qcom-memlat-devfreq.c
 new file mode 100644
-index 000000000..9ca85b2f4
+index 0000000000000000000000000000000000000000..9ca85b2f4c1a355b624a09fee3b7ba87432e4b79
 --- /dev/null
 +++ b/drivers/devfreq/scmi-qcom-memlat-devfreq.c
 @@ -0,0 +1,1331 @@
@@ -1434,6 +1427,3 @@ index 000000000..9ca85b2f4
 +MODULE_AUTHOR("Sibi Sankar <sibi.sankar@oss.qualcomm.com>");
 +MODULE_DESCRIPTION("Qualcomm SCMI memlat devfreq driver");
 +MODULE_LICENSE("GPL");
--- 
-2.43.0
-

@@ -107,7 +107,8 @@ CONFIG_USERFAULTFD=y
 
 # --- Containers, Android, Wine ---------------------------------------------
 # Waydroid mounts binderfs.
-CONFIG_ANDROID_BINDERFS=y
+CONFIG_RUST=y
+CONFIG_ANDROID_BINDER_IPC_RUST=y
 # Android's netd routes through per-network tables and ip rules; without them
 # a Waydroid container has no default route.
 CONFIG_IP_ADVANCED_ROUTER=y

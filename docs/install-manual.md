@@ -37,7 +37,7 @@ name** ([details](../kernel/initramfs/README.md#root-partitions-and-multiboot)).
 | 0. Rooting and backup ([rooting.md](rooting.md)) | `efisp`, `init_boot_a` | yes ([recovery](recovery.md#undoing-the-root)) | [verified] |
 | 1. Extract firmware | nothing on the tablet (a copy in `/data/local/tmp`) | — | [verified] |
 | 2. The way back: Android boot image into `boot_b` | `boot_b` | yes (`boot_b` is never booted) | [verified] |
-| 3. The Linux boot image: repack a release kernel, or build one | nothing (PC) | — | repack [verified], build [verified] |
+| 3. The Linux boot image: repack a release kernel, or build one | nothing (PC) | — | repack [verified], build [verified][^built-3b] |
 | 4. Partition a microSD card | **the card is wiped** | the card only | from Android [verified], from a PC [untested] |
 | 5. Root filesystem | the new partition | yes (delete it) | [verified][^verified-rootfs] |
 | 6. Write `boot_a` and boot Linux | `boot_a` | yes: back-to-android, emergency keys, EDL | [verified] |
@@ -149,18 +149,30 @@ initramfs has **no firmware** (it cannot be redistributed), so every root needs 
 
 ### 3b. Build it yourself
 
-**[verified]**[^built-3b] Follows [`kernel/README.md`](../kernel/README.md), [`kernel/initramfs/README.md`](../kernel/initramfs/README.md)
-and [`tools/build-boot.sh`](../tools/build-boot.sh).
+**[verified]**[^built-3b] The [Linux 7.4 device test](hardware-status.md#linux-74-device-test) used a local build
+with the [current series](../kernel/README.md) and a [shared module image](../kernel/initramfs/README.md).
+The updated Debian/Ubuntu commands below are **[untested]** as a complete sequence.
 
-On Debian or Ubuntu, install `dwarves` for `pahole` and `console-setup-linux` for the initramfs font.
+Linux 7.4 builds Binder and binderfs with Rust. Install rustc (at least 1.85.0 for arm64), matching Rust
+library sources, rustfmt, bindgen (at least 0.71.1) and libclang. Check the kernel's
+`Documentation/rust/quick-start.rst` for versioned packages. On Ubuntu you may need to export
+`RUST_LIB_SRC=/usr/src/rustc-$(rustc --version | cut -d' ' -f2)/library` if that is where `rust-src` installed
+the library. Resolve any `rustavailable` errors before configuring the kernel. After `olddefconfig`,
+`kernel-config-check.py` verifies both `CONFIG_RUST=y` and `CONFIG_ANDROID_BINDER_IPC_RUST=y`.
+
+On Debian or Ubuntu, install `dwarves` for `pahole` (1.24 or newer for BTF with Rust) and
+`console-setup-linux` for the initramfs font.
 In [#80](https://github.com/joonhoekim/tb323fu-linux/discussions/80), the build completed without
 `pahole` but lost BTF and sched_ext. Clang 18.1.8 with `pahole` reproduced the t71 reference configuration
 apart from the builder's own options. Check `CONFIG_DEBUG_INFO_BTF=y` and `CONFIG_SCHED_CLASS_EXT=y` in
 `out/.config` after `olddefconfig` if you need those features.
 
+Run both blocks in the directory containing `stock-boot.img`, `fw/` and `tb323fu-config/` from steps 1–2.
+Set `T` to the absolute path of this project's checkout. The example assumes you ran steps 1–2 in that checkout.
+
 ```sh
 sudo apt install clang lld llvm make flex bison bc libssl-dev libelf-dev rsync cpio kmod squashfs-tools \
-    python3 git gcc-aarch64-linux-gnu dwarves console-setup-linux
+    python3 git gcc-aarch64-linux-gnu dwarves console-setup-linux rustc rust-src rustfmt bindgen libclang-dev
 # a static arm64 busybox and regulatory.db, unpacked from the arm64 packages (works on an x86-64 PC)
 apt-get download busybox-static:arm64 wireless-regdb    # add the arm64 architecture or fetch the .deb from ports
 dpkg-deb -x busybox-static_*_arm64.deb bb && dpkg-deb -x wireless-regdb_*.deb regdb
@@ -168,43 +180,52 @@ dpkg-deb -x busybox-static_*_arm64.deb bb && dpkg-deb -x wireless-regdb_*.deb re
 ```
 
 ```sh
-# kernel tree: upstream base + this series
-git clone --depth 1 -b v7.3 https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git linux-tb323fu
+# Start with a fresh tree. Use only the patches for v7.4.
+(
+set -e
+T="$PWD"
+git clone --depth 1 -b v7.4 https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git linux-tb323fu
 cd linux-tb323fu
-git am ../tb323fu-linux/kernel/patches/*.patch
-make ARCH=arm64 LLVM=1 O=out defconfig
+git am "$T"/kernel/patches/*.patch
+make ARCH=arm64 LLVM=1 O=out LOCALVERSION= rustavailable
+make ARCH=arm64 LLVM=1 O=out LOCALVERSION= defconfig
+C="$T/kernel/config"
+set -- "$C/baldur.fragment" "$C/baldur-display.fragment" "$C/baldur-netfilter.fragment" "$C/baldur-extra.fragment"
 scripts/kconfig/merge_config.sh -m -O out out/.config \
-    arch/arm64/configs/kaanapali-oneplus-infiniti_defconfig ../tb323fu-linux/kernel/config/baldur.fragment \
-    ../tb323fu-linux/kernel/config/baldur-display.fragment ../tb323fu-linux/kernel/config/baldur-netfilter.fragment \
-    ../tb323fu-linux/kernel/config/baldur-extra.fragment
-make ARCH=arm64 LLVM=1 O=out olddefconfig
+    arch/arm64/configs/kaanapali-oneplus-infiniti_defconfig "$@"
 # a release name of your own, unique per build (old and new modules never collide)
 scripts/config --file out/.config --set-str LOCALVERSION -tb323fu-mybuild1
 make ARCH=arm64 LLVM=1 O=out LOCALVERSION= olddefconfig
-# LOCALVERSION= on every make: otherwise the release gets a "+" and the modules are not found
+python3 "$T/tools/kernel-config-check.py" out/.config "$@"
+# Finish dtbs first. builtin_fdt.o needs the display DTB before Image can be built.
+make ARCH=arm64 LLVM=1 O=out LOCALVERSION= -j"$(nproc)" dtbs
 # Image too: modules_install needs the modules.builtin the first link writes
-make ARCH=arm64 LLVM=1 O=out LOCALVERSION= -j"$(nproc)" Image dtbs modules headers_install
+make ARCH=arm64 LLVM=1 O=out LOCALVERSION= -j"$(nproc)" Image modules headers_install
 make ARCH=arm64 LLVM=1 O=out LOCALVERSION= INSTALL_MOD_PATH="$PWD/mods" INSTALL_MOD_STRIP=1 modules_install
 # the speaker amplifier driver (out of tree) into mods/lib/modules/<release>/extra/
-make ARCH=arm64 LLVM=1 O=out LOCALVERSION= M="$PWD/../tb323fu-linux/kernel/out-of-tree/aw882xx" \
+make ARCH=arm64 LLVM=1 O=out LOCALVERSION= M="$T/kernel/out-of-tree/aw882xx" \
     CONFIG_SND_SOC_AW882XX=m INSTALL_MOD_PATH="$PWD/mods" INSTALL_MOD_DIR=extra INSTALL_MOD_STRIP=1 modules modules_install
 rel=$(make -s ARCH=arm64 LLVM=1 O=out LOCALVERSION= kernelrelease)
-rm -f mods/lib/modules/$rel/build mods/lib/modules/$rel/source; depmod -b mods $rel
+rm -f "mods/lib/modules/$rel/build" "mods/lib/modules/$rel/source"
+depmod -b mods "$rel"
 
 # initramfs: all modules (-m), regulatory.db (-r); optional: firmware from step 1 (-f) and the
-# boot_b hash from step 2 (-a; sha256sum ../stock-boot.img | cut -c1-64 > android-boot.sha256)
-../tb323fu-linux/kernel/initramfs/build.sh -k out -b ../bb/usr/bin/busybox -r ../regdb/lib/firmware \
-    -m mods/lib/modules/$rel -f ../fw/tb323fu-firmware -a ../tb323fu-config/android-boot.sha256 \
-    -l initramfs.list initramfs.cpio.gz
+# boot_b hash from step 2 (-a)
+"$T/kernel/initramfs/build.sh" -k out -b ../bb/usr/bin/busybox -r ../regdb/lib/firmware \
+    -m "mods/lib/modules/$rel" -f ../fw/tb323fu-firmware -a ../tb323fu-config/android-boot.sha256 \
+    initramfs.cpio.gz
 scripts/config --file out/.config --set-str INITRAMFS_SOURCE "$PWD/initramfs.cpio.gz"
-../tb323fu-linux/tools/build-boot.sh -k . -o out -s ../stock-boot.img -i initramfs.list ../linux-boot.img
+"$T/tools/build-boot.sh" -k . -o out -s ../stock-boot.img ../linux-boot.img
+)
 ```
 
 - Use `kernel/config/baldur.fragment` from this repository, not the copy patch 0055 adds (it names the original build
   machine's initramfs path).
-- `build-boot.sh` only replaces the kernel in the stock image; a plain `mkbootimg` image is rejected by the bootloader.
-- **Speakers:** without the out-of-tree [`aw882xx`](../kernel/out-of-tree/aw882xx/) amplifier driver everything else
-  works but the speakers stay silent. **[untested]** as written here.[^aw882xx-line]
+- Keep `LOCALVERSION=` on every make invocation to avoid a trailing `+` in the kernel release and a module path mismatch.
+- The initramfs builder uses `scripts/gen_init_cpio` on Linux 7.4. [`build-boot.sh`](../tools/build-boot.sh) links the
+  resulting archive into the kernel and replaces only the kernel in the stock image. The bootloader rejects a plain `mkbootimg` image.
+- The shared module image builder requires the out-of-tree [`aw882xx`](../kernel/out-of-tree/aw882xx/) speaker
+  driver in `modules.dep`. The install command above is **[untested]** as written here.[^aw882xx-line]
 - With `-m` the boot image carries the modules; keep `mods/` only for a root in `own` mode.
 - Later builds: `tb323fu-ctl kernel install-local` instead of repeating step 6, with the same trial and automatic
   rollback as an official update ([custom-kernel.md](custom-kernel.md)).
@@ -539,4 +560,4 @@ Removing Linux and going back to the stock tablet, including a root on the inter
 [^layout-8]: The layout used: `userdata` cut to 128 GiB, a ~322 GiB `baldur-root` behind it.
 [^multiboot-modules]: The initramfs mounts the boot image's modules on `/lib/modules/<release>` of whichever root it starts, so a new kernel needs nothing installed in any root (NixOS holds a kernel stub). A root that opts out with `own` in `/etc/tb323fu/modules` needs its own copy of the modules of every kernel it boots.
 [^steps-8]: The layout on the maintainer's tablet was made this way; the commands below were written down afterwards and were not run again as written, because that wipes Android's data.
-[^built-3b]: Followed as written on Ubuntu 26.04 (x86-64, WSL2) by someone new to it; the kernel it built started on the tablet through `tb323fu-ctl kernel install-local` with all modules, and `tb323fu-check` passed.
+[^built-3b]: Before the move to Linux 7.4, a first-time builder followed the previous instructions on Ubuntu 26.04 (x86-64, WSL2). The kernel started on the tablet through `tb323fu-ctl kernel install-local` with all modules, and `tb323fu-check` passed.

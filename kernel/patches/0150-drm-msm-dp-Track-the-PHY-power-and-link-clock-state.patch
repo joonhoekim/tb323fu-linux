@@ -1,4 +1,4 @@
-From 5be501be8adf9df715247452826e309d0c50cc09 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Joonhoe Kim <26rote@gmail.com>
 Date: Mon, 2 Nov 2026 23:25:44 +0000
 Subject: [PATCH] drm/msm/dp: Track the PHY power and link clock state
@@ -19,22 +19,19 @@ Link: https://lore.kernel.org/all/20261009-msm-dp-hdr10-v2-8-1835d4966da3@radxa.
 Link: https://lore.kernel.org/all/20261009-msm-dp-hdr10-v2-9-1835d4966da3@radxa.com/
 Signed-off-by: Joonhoe Kim <26rote@gmail.com>
 ---
- drivers/gpu/drm/msm/dp/dp_ctrl.c | 44 ++++++++++++++++++++++++--------
- 1 file changed, 34 insertions(+), 10 deletions(-)
-
 diff --git a/drivers/gpu/drm/msm/dp/dp_ctrl.c b/drivers/gpu/drm/msm/dp/dp_ctrl.c
-index 155d387955..5a50731e36 100644
+index 51be575018b9ad593348c3c2839876b951428953..7c44efed61bb302a0bbd3b7c9b1e30b7cd57298c 100644
 --- a/drivers/gpu/drm/msm/dp/dp_ctrl.c
 +++ b/drivers/gpu/drm/msm/dp/dp_ctrl.c
-@@ -138,6 +138,7 @@ struct msm_dp_ctrl_private {
+@@ -141,6 +141,7 @@ struct msm_dp_ctrl_private {
  
  	bool core_clks_on;
  	bool link_clks_on;
 +	bool phy_powered;
- 	bool stream_clks_on;
+ 	bool stream_clks_on[DP_STREAM_MAX];
  };
  
-@@ -1813,6 +1814,9 @@ static void msm_dp_ctrl_link_clk_disable(struct msm_dp_ctrl *msm_dp_ctrl)
+@@ -1860,6 +1861,9 @@ static void msm_dp_ctrl_link_clk_disable(struct msm_dp_ctrl *msm_dp_ctrl)
  
  	ctrl = container_of(msm_dp_ctrl, struct msm_dp_ctrl_private, msm_dp_ctrl);
  
@@ -44,7 +41,7 @@ index 155d387955..5a50731e36 100644
  	clk_bulk_disable_unprepare(ctrl->num_link_clks, ctrl->link_clks);
  
  	ctrl->link_clks_on = false;
-@@ -1824,6 +1828,23 @@ static void msm_dp_ctrl_link_clk_disable(struct msm_dp_ctrl *msm_dp_ctrl)
+@@ -1871,6 +1875,23 @@ static void msm_dp_ctrl_link_clk_disable(struct msm_dp_ctrl *msm_dp_ctrl)
  		   str_on_off(ctrl->core_clks_on));
  }
  
@@ -68,7 +65,7 @@ index 155d387955..5a50731e36 100644
  static int msm_dp_ctrl_enable_mainlink_clocks(struct msm_dp_ctrl_private *ctrl,
  					      struct msm_dp_panel *panel)
  {
-@@ -1836,16 +1857,21 @@ static int msm_dp_ctrl_enable_mainlink_clocks(struct msm_dp_ctrl_private *ctrl,
+@@ -1883,16 +1904,21 @@ static int msm_dp_ctrl_enable_mainlink_clocks(struct msm_dp_ctrl_private *ctrl,
  	ctrl->phy_opts.dp.ssc = drm_dp_max_downspread(dpcd);
  
  	phy_configure(phy, &ctrl->phy_opts);
@@ -95,7 +92,7 @@ index 155d387955..5a50731e36 100644
  
  	drm_dbg_dp(ctrl->drm_dev, "link rate=%d\n", ctrl->link->link_params.rate);
  
-@@ -2000,7 +2026,7 @@ static int msm_dp_ctrl_reinitialize_mainlink(struct msm_dp_ctrl_private *ctrl,
+@@ -2047,7 +2073,7 @@ static int msm_dp_ctrl_reinitialize_mainlink(struct msm_dp_ctrl_private *ctrl,
  	 */
  	msm_dp_ctrl_link_clk_disable(&ctrl->msm_dp_ctrl);
  
@@ -104,7 +101,7 @@ index 155d387955..5a50731e36 100644
  	/* hw recommended delay before re-enabling clocks */
  	msleep(20);
  
-@@ -2026,7 +2052,7 @@ static int msm_dp_ctrl_deinitialize_mainlink(struct msm_dp_ctrl_private *ctrl,
+@@ -2073,7 +2099,7 @@ static int msm_dp_ctrl_deinitialize_mainlink(struct msm_dp_ctrl_private *ctrl,
  
  	msm_dp_ctrl_link_clk_disable(&ctrl->msm_dp_ctrl);
  
@@ -113,7 +110,7 @@ index 155d387955..5a50731e36 100644
  
  	/* aux channel down, reinit phy */
  	phy_exit(phy);
-@@ -2659,10 +2685,8 @@ void msm_dp_ctrl_off_link(struct msm_dp_ctrl *msm_dp_ctrl,
+@@ -2704,10 +2730,8 @@ void msm_dp_ctrl_off_link(struct msm_dp_ctrl *msm_dp_ctrl,
  			  struct msm_dp_panel *panel)
  {
  	struct msm_dp_ctrl_private *ctrl;
@@ -122,9 +119,9 @@ index 155d387955..5a50731e36 100644
  	ctrl = container_of(msm_dp_ctrl, struct msm_dp_ctrl_private, msm_dp_ctrl);
 -	phy = ctrl->phy;
  
- 	msm_dp_panel_disable_vsc_sdp(panel);
+ 	msm_dp_ctrl_mainlink_disable(ctrl);
  
-@@ -2672,7 +2696,7 @@ void msm_dp_ctrl_off_link(struct msm_dp_ctrl *msm_dp_ctrl,
+@@ -2715,7 +2739,7 @@ void msm_dp_ctrl_off_link(struct msm_dp_ctrl *msm_dp_ctrl,
  
  	msm_dp_ctrl_link_clk_disable(&ctrl->msm_dp_ctrl);
  
@@ -133,6 +130,3 @@ index 155d387955..5a50731e36 100644
  }
  
  irqreturn_t msm_dp_ctrl_isr(struct msm_dp_ctrl *msm_dp_ctrl,
--- 
-2.43.0
-

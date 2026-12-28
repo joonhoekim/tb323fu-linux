@@ -1,5 +1,7 @@
 # the tablet's documented USB-gadget network (device side .2, host side .1)
 ^ip\|.*192\.168\.7\.[12]([^0-9]|$)
+# USB gadget subnet in the manual host address instructions
+^ip\|(\./)?docs/after-install\.md:[0-9]+:`192\.168\.7\.0/24`, use a manual address with no gateway\.
 # the dev-password variable referenced by name only (never a value)
 ^password\|[^|]*:[0-9]+:.*(\$\{?BALDUR_DEV_PASSWORD|BALDUR_DEV_PASSWORD=( |\$|\.\.\.))
 # the hook that sets the user's password from install.sh's USER_PASSWORD (a variable, never a value)

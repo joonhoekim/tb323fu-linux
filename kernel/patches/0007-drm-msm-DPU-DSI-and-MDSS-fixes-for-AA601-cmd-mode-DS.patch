@@ -1,4 +1,4 @@
-From 4b4128c68772f5902ae76799ee5d0c78d211cda6 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: idusergod <artem.martyanov06@gmail.com>
 Date: Mon, 20 Jul 2026 15:10:39 +0300
 Subject: [PATCH] drm/msm: DPU, DSI and MDSS fixes for AA601 cmd-mode DSC
@@ -7,15 +7,8 @@ Signed-off-by: idusergod <artem.martyanov06@gmail.com>
 
 [rebased onto 7.3: slice_per_pkt hunks (dsi_host x4, drm_mipi_dsi.h) dropped: 7.3 has MIPI_DSI_MODE_DSC_ALL_SLICES_IN_PKT; kept DSC 1.2 RC params, DF_CTRL >8bpc, no DSC_CFG bit17 in video, virtual planes off, 7nm PLL vco_configured guard, MDSS skip-reset param]
 ---
- .../gpu/drm/msm/disp/dpu1/dpu_hw_dsc_1_2.c    |  6 +++---
- drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c       |  2 +-
- drivers/gpu/drm/msm/dsi/dsi_host.c            |  4 ++--
- drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c     | 20 ++++++++++++++++---
- drivers/gpu/drm/msm/msm_mdss.c                | 20 ++++++++++++++++++-
- 5 files changed, 42 insertions(+), 10 deletions(-)
-
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc_1_2.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc_1_2.c
-index b3395e9c3..73ea4d820 100644
+index b3395e9c34a19363019ec0ccfb0c87943553b4c9..73ea4d820ed2d0a02e59532497568f4589e10a9e 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc_1_2.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_dsc_1_2.c
 @@ -124,6 +124,9 @@ static void dpu_hw_dsc_config_1_2(struct dpu_hw_dsc *hw_dsc,
@@ -39,7 +32,7 @@ index b3395e9c3..73ea4d820 100644
  }
  
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
-index da3556eb6..a9f350378 100644
+index 1b6286dccfc00075ff3311d89d5aaecd19e67eea..c68761634374b3d2088fc29814bfddf916ef6f97 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
 @@ -52,7 +52,7 @@
@@ -52,10 +45,10 @@ index da3556eb6..a9f350378 100644
  
  static int dpu_kms_hw_init(struct msm_kms *kms);
 diff --git a/drivers/gpu/drm/msm/dsi/dsi_host.c b/drivers/gpu/drm/msm/dsi/dsi_host.c
-index b292dfd26..2e240950a 100644
+index 78f0fd259421669231153d5e6995b02184b5e37b..a30f69a1a03dc8251b0c71ef6d89ca147db41eda 100644
 --- a/drivers/gpu/drm/msm/dsi/dsi_host.c
 +++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
-@@ -1908,12 +1908,12 @@ static int dsi_populate_dsc_params(struct msm_dsi_host *msm_host, struct drm_dsc
+@@ -1910,12 +1910,12 @@ static int dsi_populate_dsc_params(struct msm_dsi_host *msm_host, struct drm_dsc
  	drm_dsc_set_const_params(dsc);
  	drm_dsc_set_rc_buf_thresh(dsc);
  
@@ -71,14 +64,14 @@ index b292dfd26..2e240950a 100644
  	dsc->initial_scale_value = drm_dsc_initial_scale_value(dsc);
  	dsc->line_buf_depth = dsc->bits_per_component + 1;
 diff --git a/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c b/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
-index 5d805a797..8a88db6d0 100644
+index ce86dbf618893021164dbe99792620a3f311dd30..71fa80fe1902f9e43e5480fbf9dfc0d17ff70336 100644
 --- a/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
 +++ b/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
 @@ -97,6 +97,8 @@ struct dsi_pll_7nm {
  	spinlock_t pll_enable_lock;
  	int pll_enable_cnt;
  
-+		bool vco_configured;
++	bool vco_configured;
 +
  	struct pll_7nm_cached_state cached_state;
  
@@ -102,7 +95,7 @@ index 5d805a797..8a88db6d0 100644
 +	if (unlikely(phy->pll_on))
 +		return 0;
 +
-+		if (!pll_7nm->vco_configured)
++	if (!pll_7nm->vco_configured)
 +		return 0;
 +
  	dsi_pll_enable_pll_bias(pll_7nm);
@@ -140,7 +133,7 @@ index 5d805a797..8a88db6d0 100644
  	 * To avoid any stray glitches while abruptly powering down the PLL
  	 * make sure to gate the clock using the clock enable bit before
 diff --git a/drivers/gpu/drm/msm/msm_mdss.c b/drivers/gpu/drm/msm/msm_mdss.c
-index 9087c4b29..cb853264a 100644
+index 259d362475c81f6ab5d5103e0ce3a05c74fab880..cdfe8723ad627243fdb9b83fb5db226992468c91 100644
 --- a/drivers/gpu/drm/msm/msm_mdss.c
 +++ b/drivers/gpu/drm/msm/msm_mdss.c
 @@ -11,6 +11,7 @@
@@ -171,7 +164,7 @@ index 9087c4b29..cb853264a 100644
  struct msm_mdss_data {
  	u32 reg_bus_bw;
  };
-@@ -369,7 +383,11 @@ static struct msm_mdss *msm_mdss_init(struct platform_device *pdev, bool is_mdp5
+@@ -385,7 +399,11 @@ static struct msm_mdss *msm_mdss_init(struct platform_device *pdev, bool is_mdp5
  	int ret;
  	int irq;
  
@@ -184,6 +177,3 @@ index 9087c4b29..cb853264a 100644
  	if (ret)
  		return ERR_PTR(ret);
  
--- 
-2.43.0
-
