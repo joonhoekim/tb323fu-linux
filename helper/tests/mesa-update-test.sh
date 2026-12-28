@@ -15,7 +15,7 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 BIN=$(cd "${1:-target/release}" && pwd)
-R=$(mktemp -d /tmp/tb323fu-mesa.XXXXXX)
+R=$(mktemp -d "${TMPDIR:-/tmp}/tb323fu-mesa.XXXXXX") || exit 1
 API=$R/api
 export TB323FU_SYSFS_ROOT=$R TB323FU_CONFIG=$R/etc/tb323fu/helper.toml TB323FU_CURRENT_ROOT=baldur-root
 export TB323FU_KERNEL_FETCH=$here/../data/tb323fu-kernel-fetch TB323FU_BOOT_ID=boot-0
@@ -37,11 +37,11 @@ stop() { kill "$(cat "$R/daemon.pid" 2>/dev/null)" 2>/dev/null; sleep 0.3; }
 trap 'stop; rm -rf "$R"' EXIT
 prop() { $C --json mesa 2>/dev/null | sed -n "s/.*\"$1\": \"\{0,1\}\([^\",]*\)\"\{0,1\},\{0,1\}\$/\1/p" | head -1; }
 
-release() { # VERSION
+release() { # VERSION [vulkan-only]
 	S=$R/stage-$1
 	mkdir -p "$S/usr/lib"
 	printf 'vulkan %s\n' "$1" > "$S/usr/lib/libvulkan_freedreno.so"
-	printf 'opencl %s\n' "$1" > "$S/usr/lib/libRusticlOpenCL.so.1.0.0"
+	[ "${2:-}" = vulkan-only ] || printf 'opencl %s\n' "$1" > "$S/usr/lib/libRusticlOpenCL.so.1.0.0"
 	printf 'MIT\n' > "$R/LICENSE"
 	$M assets "$R/rel-$1" --stage "$S" --version "$1" --commit c0ffee --base base$1 --mesa-version 26.3.0-devel \
 		--license mesa-license.txt="$R/LICENSE" --no-strip > /dev/null && $M check "$R/rel-$1" > /dev/null &&
@@ -69,6 +69,7 @@ $C mesa download | grep -q "Mesa 2026.10.06 downloaded and checked (vulkan, open
 [ "$(prop Downloaded)" = 2026.10.06 ] && [ "$(prop State)" = ready ] && ok "  Downloaded, State ready" || bad "  Downloaded/State"
 $C mesa install | grep -q "installed; switch the channel on" && ok "install" || bad "install"
 [ "$(prop Installed)" = 2026.10.06 ] && ok "  Installed 2026.10.06" || bad "  Installed after install"
+$C mesa rollback 2>&1 | grep -q "no previous Mesa version" && [ "$(prop Installed)" = 2026.10.06 ] && ok "  no previous version: rollback refused" || bad "  rollback without a previous version"
 grep -q "\"library_path\": \"/var/lib/tb323fu/mesa/current/lib/libvulkan_freedreno.so\"" "$MD/icd/turnip.json" && ok "  Vulkan ICD points into current/" || bad "  ICD"
 [ ! -s "$MD/env.conf" ] && ok "  env.conf empty while off" || bad "  env.conf while off"
 
@@ -85,6 +86,7 @@ for b in boot-1 boot-1 boot-2; do TB323FU_BOOT_ID=$b "$BIN/tb323fu-helperd" --me
 grep -q "^tries=2$" "$MD/state" && ok "trial: boot-1 counted once, boot-2 once (tries=2)" || { bad "tries"; cat "$MD/state"; }
 TB323FU_BOOT_ID=boot-3 start
 [ "$(prop Enabled)" = false ] && [ "$(prop Failed)" = 2026.10.06 ] && ok "  third start without keep: switched off, Failed set" || { bad "  revert"; $C mesa; }
+[ "$(prop FailedReason)" = 'not kept after 2 starts' ] && [ "$(prop Tries)" = 0 ] && [ -z "$(prop Trial)" ] && ok "  reason recorded, trial cleared" || bad "  trial after revert"
 [ ! -s "$MD/env.conf" ] && ok "  env.conf emptied" || bad "  env.conf after revert"
 
 $C mesa on > /dev/null && $C mesa keep | grep -q "Mesa 2026.10.06 kept" && ok "on again, keep" || bad "keep"
@@ -93,12 +95,21 @@ for b in boot-4 boot-5 boot-6; do TB323FU_BOOT_ID=$b "$BIN/tb323fu-helperd" --me
 TB323FU_BOOT_ID=boot-7 start
 [ "$(prop Enabled)" = true ] && ok "  kept: stays on over four starts" || bad "  kept but switched off"
 
-# a second version, rollback
-release 2026.10.07 && $C mesa update | grep -q "Mesa 2026.10.07 installed and used from the next login" && ok "update to 2026.10.07 (on trial again)" || { bad "update"; $C mesa; }
+# The next build drops OpenCL. The login environment must follow the installed drivers both ways.
+cp "$MD/env.conf" "$R/kept.env"
+release 2026.10.07 vulkan-only && $C mesa update | grep -q "Mesa 2026.10.07 installed and used from the next login" && ok "update to 2026.10.07 (on trial again)" || { bad "update"; $C mesa; }
 [ "$(prop Previous)" = 2026.10.06 ] && [ "$(prop Trial)" = 2026.10.07 ] && ok "  Previous 2026.10.06, trial 2026.10.07" || bad "  previous/trial"
+[ ! -e "$MD/icd/opencl/rusticl.icd" ] && grep -q '^VK_DRIVER_FILES=' "$MD/env.conf" && ! grep -Eq '^(OCL_ICD_VENDORS|RUSTICL_ENABLE)=' "$MD/env.conf" &&
+	ok "  Vulkan only: no OpenCL ICD or login overrides" || { bad "  Vulkan-only environment"; cat "$MD/env.conf"; }
 $C mesa rollback | grep -q "Mesa 2026.10.06 is current again" && [ "$(prop Installed)" = 2026.10.06 ] && ok "rollback" || bad "rollback"
+stop; TB323FU_BOOT_ID=boot-8 start
+[ "$(prop Previous)" = 2026.10.07 ] && [ "$(prop Enabled)" = true ] && [ -z "$(prop Trial)" ] && [ "$(prop Tries)" = 0 ] &&
+	ok "  next boot: previous swapped, still enabled, no trial" || bad "  state after rollback"
+[ -f "$MD/icd/opencl/rusticl.icd" ] && cmp -s "$MD/env.conf" "$R/kept.env" && ok "  OpenCL ICD and login environment restored" || bad "  environment after rollback"
 $WRAP env | grep -q "^OCL_ICD_VENDORS=$MD/icd/opencl$" && ok "wrapper env" || bad "wrapper env"
 $C mesa off | grep -q "distribution's Mesa" && [ ! -s "$MD/env.conf" ] && ok "off" || bad "off"
+$C mesa rollback > /dev/null && [ "$(prop Installed)" = 2026.10.07 ] && [ "$(prop Enabled)" = false ] && [ ! -s "$MD/env.conf" ] &&
+	ok "rollback while off leaves the distribution's drivers selected" || bad "rollback while off"
 
 [ $fail = 0 ] && echo "all ok" || { echo "FAILED"; tail -20 "$R/daemon.log"; }
 exit $fail
