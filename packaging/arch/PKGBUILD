@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Arch Linux ARM split package for the TB323FU (Lenovo Legion Tab Gen 5) helper
 # suite and platform files. Build on aarch64 with `makepkg -s`.
-# Not tested with makepkg (as of 2026-10-30); the guided installer's Arch root uses the Debian packages instead.
+# On-device build report for 0.4.14 (without GNOME): https://github.com/joonhoekim/tb323fu-linux/discussions/106
+# The guided installer's Arch root uses the Debian packages.
 pkgbase=tb323fu-linux
 pkgname=(tb323fu-platform tb323fu-helper tb323fu-settings tb323fu-helper-gnome)
 pkgver=0.4.14
@@ -10,7 +11,7 @@ arch=(aarch64)
 url=https://github.com/joonhoekim/tb323fu-linux
 license=(MIT)
 makedepends=(git cargo gcc pkgconf gtk4 libadwaita)
-source=("$pkgbase::git+$url.git")
+source=("$pkgbase::git+$url.git#tag=helper-v$pkgver")
 sha256sums=(SKIP)
 options=(!lto)
 
