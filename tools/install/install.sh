@@ -363,7 +363,7 @@ EOF
 				warn "ADB is not an executable file: $adb_path"; return 1
 			fi
 			run mkdir -p "$WORK/bin" || return 1
-			run ln -sf "$adb_path" "$WORK/bin/adb" || return 1
+			run ln -sfT "$adb_path" "$WORK/bin/adb" || return 1
 			[ $DRY = 1 ] && return 0
 			export PATH="$WORK/bin:$PATH"
 		fi

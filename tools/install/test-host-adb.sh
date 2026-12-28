@@ -30,7 +30,7 @@ trap 'echo "FAIL: $BASH_COMMAND"; cat "$tmp/output"' ERR
 
 host --dry-run
 [ ! -e "$work" ]
-grep -Fq "[dry-run] ln -sf $adb $link" "$tmp/output"
+grep -Fq "[dry-run] ln -sfT $adb $link" "$tmp/output"
 
 # An older adb is both the existing link target and available on PATH.
 mkdir -p "$work/bin"
@@ -48,11 +48,19 @@ check_failure() {
 	[ "$status" = 1 ]
 	[ ! -e "$tmp/calls" ]
 	[ ! -e "$work/state" ]
-	[ "$(readlink "$link")" = "$bin/adb" ]
 }
 adb="$tmp/missing" check_failure
+[ "$(readlink "$link")" = "$bin/adb" ]
 touch "$tmp/not-executable"
 adb="$tmp/not-executable" check_failure
+[ "$(readlink "$link")" = "$bin/adb" ]
+
+# A directory must not absorb the link and leave the old adb first on PATH.
+rm "$link"
+mkdir "$link"
+check_failure
+rmdir "$link"
+ln -s "$bin/adb" "$link"
 
 host
 [ "$(readlink "$link")" = "$adb" ]
