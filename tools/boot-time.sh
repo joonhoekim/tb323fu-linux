@@ -18,8 +18,8 @@
 # plus `systemd-analyze blame | head -5` once per boot into the log file.
 # Missing values are "-". A failed measurement sets a nonzero exit status
 # after --restore BASE.img (required when IMG is flashed).
-# Every wait is bounded (240 s); a timeout stops the run.
-set -u
+# Wait up to 240 s for SSH and another 120 s for systemd. A timeout stops the run.
+set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 H=${TB323FU_HOST:-192.168.7.2}
 restore=
@@ -44,14 +44,19 @@ bootid() {
 	id=$(s 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null) && [ -n "$id" ] && echo "$id"
 }
 wait_up() { # old boot id -> seconds until ssh answers with a new boot id
-	local t0=$1 old=$2 id wall
-	for i in $(seq 1 120); do
+	local t0=$1 old=$2 id i
+	for ((i = 0; i < 120; i++)); do
 		if id=$(bootid) && [ "$id" != "$old" ]; then
-			wall=$(( $(date +%s) - t0 ))
-			# Wait for systemd to finish startup before measuring its timings.
-			for j in $(seq 1 60); do s 'systemd-analyze >/dev/null 2>&1' && break; sleep 2; done
-			echo "$wall"; return 0
+			echo "$(( $(date +%s) - t0 ))"; return 0
 		fi
+		sleep 2
+	done
+	return 1
+}
+wait_systemd() {
+	local i
+	for ((i = 0; i < 60; i++)); do
+		s 'systemd-analyze >/dev/null 2>&1' && return 0
 		sleep 2
 	done
 	return 1
@@ -61,7 +66,7 @@ measure() { # boot# wall
 	r=$(s bash -s 2>>"$log" <<-'EOF'
 		export LC_ALL=C
 		# A duration such as "1min 2.500s" must occupy one column.
-		times=$(systemd-analyze 2>/dev/null | awk '
+		times=$(set -o pipefail; systemd-analyze 2>/dev/null | awk '
 			function seconds(value, prev) {
 				if (value ~ /^[0-9]+min$/) return value * 60
 				if (value ~ /^[0-9]+ms$/) value /= 1000
@@ -76,7 +81,7 @@ measure() { # boot# wall
 					if ($i == "(userspace)") u = seconds($(i-1), $(i-2))
 				}
 			}
-			END { print k, u }')
+			END { print k, u }') || exit 1
 		i=$(dmesg 2>/dev/null | sed -n 's/^\[ *\([0-9.]*\)\] Run \/init as init process.*/\1/p' | head -1)
 		r=$(dmesg 2>/dev/null | sed -n 's/^\[ *\([0-9.]*\)\] systemd\[1\]: .*/\1/p' | head -1)
 		g=$(journalctl -b -o short-monotonic _COMM=gnome-shell --no-pager 2>/dev/null | sed -n 's/^\[ *\([0-9.]*\)\].*/\1/p' | head -1)
@@ -104,17 +109,24 @@ echo "boot wall kernel user init sroot gdm con" | tee -a "$log"
 old=$(bootid) || { fail "tablet not reachable at $H"; exit 1; }
 if [ $flash = 1 ]; then
 	t0=$(date +%s)
-	TB323FU_HOST=$H "$here/flash-boot.sh" "$img" 2>&1 | tail -2 | tee -a "$log"
-	w=$(wait_up $t0 "$old") || { fail "TIMEOUT waiting for boot 1"; exit 1; }
+	TB323FU_HOST=$H "$here/flash-boot.sh" "$img" 2>&1 | tail -2 | tee -a "$log" ||
+		{ fail "flash failed: $img"; exit 1; }
+	w=$(wait_up "$t0" "$old") || { fail "TIMEOUT waiting for boot 1"; exit 1; }
 else
 	w=-
 fi
-measure 1 "$w"
-for b in $(seq 2 "$n"); do
-	old=$(bootid) || { fail "boot $b not measured: missing boot ID before reboot"; break; }
-	t0=$(date +%s)
-	s 'systemctl reboot' 2>/dev/null
-	w=$(wait_up $t0 "$old") || { fail "TIMEOUT waiting for boot $b"; break; }
+for b in 1 $(seq 2 "$n"); do
+	if [ "$b" -gt 1 ]; then
+		old=$(bootid) || { fail "boot $b not measured: missing boot ID before reboot"; break; }
+		t0=$(date +%s)
+		s 'systemctl reboot' 2>/dev/null
+		w=$(wait_up "$t0" "$old") || { fail "TIMEOUT waiting for boot $b"; break; }
+	fi
+	if [ "$w" != - ] && ! wait_systemd; then
+		fail "TIMEOUT waiting for systemd on boot $b"
+		echo "$b $w - - - - - -" | tee -a "$log"
+		break
+	fi
 	measure "$b" "$w"
 done
 echo "== mean/min/max" | tee -a "$log"
@@ -124,9 +136,14 @@ if [ $flash = 1 ] && [ -n "$restore" ]; then
 	echo "restoring $restore" | tee -a "$log"
 	old=$(bootid) || fail "cannot verify restored boot: missing boot ID before restore"
 	t0=$(date +%s)
-	TB323FU_HOST=$H "$here/flash-boot.sh" "$restore" 2>&1 | tail -1 | tee -a "$log"
-	if [ -n "$old" ]; then
-		wait_up $t0 "$old" > /dev/null || fail "TIMEOUT waiting for the restored boot"
+	if ! TB323FU_HOST=$H "$here/flash-boot.sh" "$restore" 2>&1 | tail -1 | tee -a "$log"; then
+		fail "restore failed: $restore"
+	elif [ -n "$old" ]; then
+		if ! wait_up "$t0" "$old" > /dev/null; then
+			fail "TIMEOUT waiting for the restored boot"
+		elif ! wait_systemd; then
+			fail "TIMEOUT waiting for systemd on the restored boot"
+		fi
 	fi
 fi
 echo "log: $log"

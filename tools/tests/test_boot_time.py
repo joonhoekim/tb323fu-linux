@@ -33,11 +33,16 @@ class BootTime(unittest.TestCase):
             exec sh -c "$*"
         ''')
         stub('systemctl', 'test "$1" = reboot; echo 2 >clock')
-        stub('flash-boot.sh', 'echo "$1" >>flashes')
+        stub('flash-boot.sh', '''
+            echo "$1" >>flashes
+            if [ "$1" = base.img ]; then touch restored; fi
+            if [ "$1" = "${FAIL_FLASH-}" ]; then echo 'readback failed'; exit 1; fi
+        ''')
         stub('cat', '''
             case $1 in
             /proc/sys/kernel/random/boot_id)
                 [ -z "${BOOT_ID_MAX_NOW-}" ] || [ "$now" -lt "$BOOT_ID_MAX_NOW" ] || exit 1
+                if [ -e restored ]; then echo 2; exit; fi
                 echo $((now >= 4)) ;;
             /proc/cmdline) echo quiet ;;
             esac
@@ -48,6 +53,11 @@ class BootTime(unittest.TestCase):
             if [ "${LC_ALL:-$LANG}" != C ]; then echo 'Start beendet in 3,250s (kernel)'; exit; fi
             if [ "$now" -gt 0 ]; then USER_TIME=4s; fi
             echo "Startup finished in 3.250s (kernel) + $USER_TIME (userspace)"
+            if [ -e restored ]; then
+                [ ! -e fail-restored-analyze ]
+            else
+                [ ! -e fail-analyze ]
+            fi
         ''')
         stub('cut', 'echo 4')
         stub('dmesg', '''
@@ -94,6 +104,47 @@ class BootTime(unittest.TestCase):
         self.assertEqual(rows[2:4], [['1', '-'] + ['-'] * 6, ['2', '4'] + ['-'] * 6])
         self.assertIn(['wall', '4.00', '4.00', '4.00'], rows)
         self.assertIn('boot 2: measurement failed', failed.exception.stderr)
+
+    def test_systemd_timeout_stops_reboots_and_restores(self):
+        (self.tmp / 'fail-analyze').touch()
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            self.measure(boots=2, restore=True)
+        self.assertIn('TIMEOUT waiting for systemd on boot 1', failed.exception.stderr)
+        self.assertIn('1 4 - - - - - -', failed.exception.stdout.splitlines())
+        self.assertEqual((self.tmp / 'clock').read_text(), '124\n')
+        self.assertEqual((self.tmp / 'flashes').read_text().splitlines(), ['test.img', 'base.img'])
+
+    def test_failed_systemd_output_is_not_a_measurement(self):
+        (self.tmp / 'fail-analyze').touch()
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            self.measure()
+        self.assertIn('boot 1: measurement failed', failed.exception.stderr)
+        self.assertIn('1 - - - - - - -', failed.exception.stdout.splitlines())
+
+    def test_failed_flash_stops_before_waiting_or_rebooting(self):
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            self.measure(boots=2, restore=True, FAIL_FLASH='test.img')
+        self.assertIn('flash failed: test.img', failed.exception.stderr)
+        self.assertEqual((self.tmp / 'clock').read_text(), '0\n')
+        self.assertEqual((self.tmp / 'flashes').read_text().splitlines(), ['test.img'])
+
+    def test_failed_restore_is_not_masked_by_new_boot_id(self):
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            self.measure(restore=True, FAIL_FLASH='base.img')
+        self.assertIn('restore failed: base.img', failed.exception.stderr)
+        self.assertEqual((self.tmp / 'flashes').read_text().splitlines(), ['test.img', 'base.img'])
+
+    def test_restored_boot_must_finish_startup(self):
+        (self.tmp / 'fail-restored-analyze').touch()
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            self.measure(restore=True)
+        self.assertIn('TIMEOUT waiting for systemd on the restored boot', failed.exception.stderr)
+        self.assertEqual((self.tmp / 'clock').read_text(), '128\n')
+
+    def test_successful_flash_and_restore(self):
+        rows = self.measure(restore=True)
+        self.assertEqual(rows[2][1:4], ['4', '3.250', '4'])
+        self.assertEqual((self.tmp / 'flashes').read_text().splitlines(), ['test.img', 'base.img'])
 
     def test_console_count_distinguishes_failure_from_zero(self):
         for command, count in [('exit 1', '-'), ('echo "<6>info"', '0')]:
