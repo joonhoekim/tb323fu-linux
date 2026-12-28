@@ -1,0 +1,79 @@
+From cc33757d498759e0db74f477ab132183a27488d2 Mon Sep 17 00:00:00 2001
+From: Zeknes <zeknes@163.com>
+Date: Sun, 27 Dec 2026 10:57:49 +0800
+Subject: [PATCH] media: iris: vpu4x: add iris4 AV1 decoder line buffer sizing
+
+On VPU4x (Iris4 / Kaanapali), iris_vpu4x_dec_line_size() called the
+legacy VPU3x hfi_buffer_line_av1d() helper. For 10-bit AV1 bitstreams
+using 128x128 superblocks, that formula under-allocates HFI_BUFFER_LINE
+and causes VPU4x firmware START/decode failures.
+
+Add hfi_vpu4x_buffer_line_av1d() using the Iris4 AV1 left/top line
+buffer lookup tables indexed by frame height and width tiers (<=1280,
+<=1920, <=4096, >4096) and OPB split-mode state, and call it from
+iris_vpu4x_dec_line_size() for V4L2_PIX_FMT_AV1.
+
+Signed-off-by: Zeknes <zeknes@163.com>
+---
+ .../platform/qcom/iris/iris_vpu_buffer.c      | 38 ++++++++++++++++++-
+ 1 file changed, 37 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/media/platform/qcom/iris/iris_vpu_buffer.c b/drivers/media/platform/qcom/iris/iris_vpu_buffer.c
+index 1248e3c..df094ff 100644
+--- a/drivers/media/platform/qcom/iris/iris_vpu_buffer.c
++++ b/drivers/media/platform/qcom/iris/iris_vpu_buffer.c
+@@ -1868,6 +1868,42 @@ static u32 hfi_vpu4x_buffer_line_h265d(u32 frame_width, u32 frame_height, bool i
+ 		ALIGN(qp_size, DMA_ALIGNMENT);
+ }
+ 
++static u32 hfi_vpu4x_buffer_line_av1d(u32 frame_width, u32 frame_height,
++				      bool is_opb, u32 num_vpp_pipes)
++{
++	static const u32 lut_left_line[] = {
++		905472, 1356800, 2890752, 5778432
++	};
++	static const u32 lut_top_line[][2] = {
++		{ 287232, 430080 },
++		{ 468992, 683264 },
++		{ 1278464, 1735168 },
++		{ 3604992, 4518400 },
++	};
++	u32 w_idx, h_idx;
++
++	if (frame_width <= 1280)
++		w_idx = 0;
++	else if (frame_width <= 1920)
++		w_idx = 1;
++	else if (frame_width <= 4096)
++		w_idx = 2;
++	else
++		w_idx = 3;
++
++	if (frame_height <= 1280)
++		h_idx = 0;
++	else if (frame_height <= 1920)
++		h_idx = 1;
++	else if (frame_height <= 4096)
++		h_idx = 2;
++	else
++		h_idx = 3;
++
++	return ALIGN(lut_left_line[h_idx] * num_vpp_pipes +
++		     lut_top_line[w_idx][is_opb ? 1 : 0], DMA_ALIGNMENT);
++}
++
+ static u32 iris_vpu4x_dec_line_size(struct iris_inst *inst)
+ {
+ 	u32 num_vpp_pipes = inst->core->iris_platform_data->num_vpp_pipe;
+@@ -1890,7 +1926,7 @@ static u32 iris_vpu4x_dec_line_size(struct iris_inst *inst)
+ 		return hfi_vpu4x_buffer_line_vp9d(width, height, out_min_count, is_opb,
+ 						  num_vpp_pipes, ten_bit);
+ 	else if (inst->codec == V4L2_PIX_FMT_AV1)
+-		return hfi_buffer_line_av1d(width, height, is_opb, num_vpp_pipes);
++		return hfi_vpu4x_buffer_line_av1d(width, height, is_opb, num_vpp_pipes);
+ 
+ 	return 0;
+ }
+-- 
+2.56.1
+
