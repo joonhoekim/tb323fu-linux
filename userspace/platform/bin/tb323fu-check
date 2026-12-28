@@ -63,15 +63,18 @@ else
 fi
 
 # ---- system ------------------------------------------------------------------
-if have systemctl; then
+if ! units=$(systemctl --failed --plain --no-legend 2>/dev/null); then
+	row SKIP units "cannot list failed system units"
+elif [ -z "$units" ]; then
+	row PASS units "no failed system units"
+else
 	# instance names, mounts and devices can carry user names, UUIDs or network names
-	failed=$(systemctl --failed --plain --no-legend 2>/dev/null | awk '
+	failed=$(printf '%s\n' "$units" | awk '
 		$1 ~ /^[A-Za-z0-9_.-]+\.(service|socket|timer|path|target)$/ { n = n " " $1; next }
 		$1 ~ /^[A-Za-z0-9_.-]+@/ { u = $1; sub(/@.*\./, "@*.", u); n = n " " u; next }
 		{ o++ }
 		END { if (o) n = n " (" o " other)"; sub(/^ /, "", n); print n }')
-	if [ -n "$failed" ]; then row WARN units "failed: $failed" "systemctl status UNIT shows why"
-	else row PASS units "no failed system units"; fi
+	row WARN units "failed: $failed" "systemctl status UNIT shows why"
 fi
 dsp=
 for r in /sys/class/remoteproc/remoteproc*; do
@@ -83,18 +86,41 @@ case $dsp in
 '') row FAIL dsp "no adsp/cdsp remote processors" "kernel or device tree problem: report it" ;;
 *) row FAIL dsp "${dsp# }" "the DSPs need the firmware from Android ($fwdoc); else: systemctl status tb323fu-dsp" ;;
 esac
-free=$(df -Pk / 2>/dev/null | awk 'NR==2 {print int($4 / 1048576)}')
-if [ -n "$free" ] && [ "$free" -lt 2 ]; then row WARN disk "root: ${free} GB free" "updates need a few GB"
-else row PASS disk "root: ${free:-?} GB free"; fi
+disk=$(df -Pk / 2>/dev/null) || disk=
+free=$(printf '%s\n' "$disk" | awk 'NR==2 && $4 ~ /^-?[0-9]+$/ {print int($4 / 1048576)}')
+if [ -z "$free" ]; then row SKIP disk "cannot read free space on the root filesystem"
+elif [ "$free" -lt 2 ]; then row WARN disk "root: ${free} GB free" "updates need a few GB"
+else row PASS disk "root: ${free} GB free"; fi
 
 # ---- display, input ----------------------------------------------------------
 if [ -e /dev/dri/renderD128 ]; then row INFO gpu "render node present (its firmware loads on first use, not checked)"
 else row FAIL gpu "no GPU render node" "the display driver did not start: report it"; fi
-inputs=$(sed -n 's/^N: Name="\(.*\)"$/\1/p' /proc/bus/input/devices 2>/dev/null)
-case $inputs in *NVTCapacitiveTouchScreen*) row PASS touch "touch screen" ;;
-*) row FAIL touch "no touch screen input device" "the touch firmware comes from Android: $fwdoc" ;; esac
-case $inputs in *NVTCapacitivePen*) row PASS pen "pen input device" ;;
-*) row WARN pen "no pen input device" "it exists even with no pen attached: report it" ;; esac
+# Both AW86937s register under the same name. SW_LID is bit 0 of the
+# gpio-keys switch bitmap, not a device name or the current lid state.
+if inputs=$(awk -F'"' '
+	/^N: Name=/ {
+		name = $2
+		if (name == "NVTCapacitiveTouchScreen") touch = 1
+		if (name == "NVTCapacitivePen") pen = 1
+		if (name == "aw86927-haptics") motors++
+	}
+	name == "gpio-keys" && /^B: SW=.*[13579bdf]$/ { lid = 1 }
+	END { print touch+0, pen+0, motors+0, lid+0 }' /proc/bus/input/devices 2>/dev/null); then
+	read -r touch pen motors lid <<EOF
+$inputs
+EOF
+	if [ "$touch" = 1 ]; then row PASS touch "touch screen"
+	else row FAIL touch "no touch screen input device" "the touch firmware comes from Android: $fwdoc"; fi
+	if [ "$pen" = 1 ]; then row PASS pen "pen input device"
+	else row WARN pen "no pen input device" "it exists even with no pen attached: report it"; fi
+	if [ "$motors" = 2 ]; then row INFO haptics "2 of 2 motor inputs (vibration not tested)"
+	else row WARN haptics "$motors of 2 motor inputs (vibration not tested)" "check that the aw86927 driver is loaded"; fi
+	if [ ! -d /proc/device-tree/gpio-keys/switch-lid ]; then row SKIP lid "no lid switch in this device tree"
+	elif [ "$lid" = 1 ]; then row INFO lid "gpio-keys reports SW_LID (cover not tested)"
+	else row WARN lid "gpio-keys does not report SW_LID" "check the kernel and device tree"; fi
+else
+	row SKIP inputs "cannot read the input device list"
+fi
 
 # ---- audio -------------------------------------------------------------------
 amps=0
