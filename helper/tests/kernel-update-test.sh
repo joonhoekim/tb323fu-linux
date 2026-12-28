@@ -185,14 +185,17 @@ cp "$R/asset.bak" "$API/assets/$gzf"
 cfg testing 'require_signature = true'
 $C reload > /dev/null 2>&1
 $C kernel download kernel-t29 2>&1 | grep -q "SHA256SUMS.minisig" && ok "require_signature: a release without SHA256SUMS.minisig is refused" || bad "unsigned release accepted"
-if minisign -G -W -p "$R/test.pub" -s "$R/test.key" > /dev/null 2>&1; then
-	minisign -S -s "$R/test.key" -m "$R/rel29/SHA256SUMS" > /dev/null 2>&1
+# The helper reads Ed25519 .minisig files. Minisign 2 defaults to .minisig2.
+ed=
+minisign -h 2>&1 | grep -q '^-E ' && ed=-E
+if minisign -G $ed -W -p "$R/test.pub" -s "$R/test.key" > /dev/null 2>&1; then
+	$K sign "$R/rel29" --key "$R/test.key" && [ -s "$R/rel29/SHA256SUMS.minisig" ] || bad "sign SHA256SUMS.minisig"
 	$K fake-api "$API" --repo o/r --dir "$R/rel29" --tag kernel-t29 --prerelease > /dev/null
 	$C kernel check > /dev/null
 	$C kernel download kernel-t29 2>&1 | grep -q "no public key is configured" && ok "  signed, but no key configured: refused" || bad "  no key"
 	cp "$R/test.pub" "$R/etc/tb323fu/keys/kernel-test.pub"
 	$C kernel download kernel-t29 | grep -q "downloaded and checked" && ok "  signed with a configured key: accepted" || bad "  signed release"
-	minisign -G -W -p "$R/other.pub" -s "$R/other.key" > /dev/null 2>&1; cp "$R/other.pub" "$R/etc/tb323fu/keys/kernel-test.pub"
+	minisign -G $ed -W -p "$R/other.pub" -s "$R/other.key" > /dev/null 2>&1; cp "$R/other.pub" "$R/etc/tb323fu/keys/kernel-test.pub"
 	$C kernel download kernel-t29 2>&1 | grep -q "trusted key" && ok "  signed with another key: refused" || bad "  other key"
 	rm -f "$R/etc/tb323fu/keys/kernel-test.pub"
 else

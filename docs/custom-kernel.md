@@ -98,6 +98,8 @@ then `sudo tb323fu-ctl reload` and `tb323fu-ctl kernel check`. The helper reads 
 in your repository decides what their tablets run: use two-factor authentication and keep tokens that can write
 releases out of CI and off shared machines. If you sign `SHA256SUMS` with minisign (`kernel-release.py sign out-tNN
 --key your.key` before uploading), users can set `require_signature = true` and `public_keys = ["RW…your public key…"]`.
+The helper expects an Ed25519 key and `SHA256SUMS.minisig`. When generating a new key with minisign 2, use
+`minisign -G -E` for that format. Its default key produces a `.minisig2` file the helper does not read.
 
 ## 4. Testing a release without publishing
 
