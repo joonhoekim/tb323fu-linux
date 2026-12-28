@@ -175,7 +175,7 @@ The builders in [`rootfs/`](../rootfs/) do all of it.
 - **wpa_supplicant** next to NetworkManager (without it Wi-Fi shows as unavailable).
 - **LADSPA swh plugins** (`swh-plugins` / `ladspa-swh-plugins` / `ladspaPlugins`): the speaker protection filter
   uses `sc4_1882`; without it PipeWire does not start.
-- **rmtfs and tqftpserv masked.** `rmtfs -s` starts the modem, which then crashes and resets the whole SoC.
+- **Mask rmtfs and tqftpserv if installed.** NixOS leaves both out. `rmtfs -s` starts the modem; a stalled start resets the whole SoC.
   The tablet has no GNSS antenna and no cellular, so the modem has no use.
 - **Mobile-distribution helpers masked** when present: `droid-juicer` (holds the boot forever), `qbootctl`,
   `bootmac-bluetooth`, ModemManager.

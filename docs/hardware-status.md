@@ -132,7 +132,7 @@ or listening while a script drives the feature. After a large kernel rebase the 
 - **8K HEVC 10-bit video does not decode**: with `kernel-t60` and older, hardware decoding of an 8K (7680×4320) HEVC Main10 stream resets the tablet; from `kernel-t61` (patch 0206) it fails with a decode error instead. 8K 8-bit HEVC, VP9 and AV1 (also 10-bit) decode fine; H.264 and encoding do not work at 8K.
 - **Bypass charging** works; with the Charge Limit method the kernel battery `status` still reads "Charging" and the charger drops to 5 V (the Charge Current method keeps 9 V).
 - **Charging can stop below the limit**: the firmware stops at 5 V and resumes only when the limit is moved below the current charge and back; the helper's Restart Stalled Charging does this automatically. Cause not found.
-- **Modem**: a stalled modem start resets the whole SoC, so rmtfs and tqftpserv stay masked on every root (see [distros.md](distros.md)).
+- **Modem**: a stalled modem start resets the whole SoC. The root filesystems mask `rmtfs` and `tqftpserv` or leave them out (see [distros.md](distros.md)).
 - **SteamOS (systemd 257.7)** can hang a shutdown when the USB serial console is connected to a PC that is not reading it (the tty reset waits for output to drain, then the watchdog resets the tablet). The SteamOS builder turns that tty reset off; fixed in systemd 257.8 and later; other distributions are not affected.
 - Do not force higher display bandwidth votes: it resets the SoC.
 - Do not stop the audio DSP at runtime: it takes the SoC down.
