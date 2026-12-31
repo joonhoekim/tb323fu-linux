@@ -74,6 +74,8 @@ The steps, what they ask and how long they take: [What the script asks](install.
 - Keep the Mac awake and the tablet connected while the script talks to the tablet. If the Mac's adb server is
   restarted (`adb kill-server`, a reboot), run `adb devices` on the Mac once to start it again.
 
+Once Linux is running, see [USB network from macOS](uses-usb-network.md#macos) for SSH and file transfers with developer access enabled.
+
 ## 4. Recovery tools
 
 The one recovery case that needs the separate [`edl`](https://github.com/bkerler/edl) tool

@@ -44,6 +44,7 @@ const DOCS_ORDER = [
   "uses",
   "uses-touch",
   "uses-vms",
+  "uses-usb-network",
   "recovery",
   "firmware-updates",
   "helper",
