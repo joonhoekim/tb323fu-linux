@@ -35,6 +35,20 @@ It is a personal project: the config format and IPC change without notice, and m
 Korean. To try it: [Install](https://github.com/joonhoekim/subline/blob/main/docs/install.md) (Debian/Ubuntu and
 NixOS).
 
+## Community projects
+
+### Two Thumbs
+
+[Two Thumbs](https://github.com/Bootsan/two-thumbs) adapts GNOME's built-in on-screen keyboard for typing
+with both thumbs. It uses the full screen width in portrait and landscape, lets you move the cursor by
+dragging on the space bar, and uses the tablet's vibration motor for key feedback.
+
+The extension suggests words in English and French. Word learning is on by default. You can turn it off
+or erase locally learned words in the extension's settings.
+
+Bootsan, the author, [reports using it daily on a TB323FU](https://github.com/joonhoekim/tb323fu-linux/discussions/111)
+with Arch Linux ARM and GNOME 51. We have not tested the extension ourselves.
+
 ## More to try
 
 Not tried on this tablet yet; what is said here comes from each project's own pages. Reports are welcome.
