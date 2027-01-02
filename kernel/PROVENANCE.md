@@ -1,6 +1,6 @@
 # Provenance
 
-Apply the 201 files in [`patches/`](patches/) in numeric order with `git am` on the base below.
+Apply the 202 files in [`patches/`](patches/) in numeric order with `git am` on the base below.
 The patch numbers match the [v7.3 series](https://github.com/joonhoekim/tb323fu-linux/tree/178a0713fec353b901da534191528c5af3513d95/kernel/patches).
 
 ## Base
@@ -236,6 +236,7 @@ for v7.4. The **sha256** column gives the first 16 hex digits of each patch file
 | `0256` | media: iris: vpu4x: add iris4 AV1 decoder line buffer sizing | Zeknes | this project (follow-up to 0085; [Iris4 reference](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8850/blob/c36883418ca9ecd2c1e6e4a917ee319e3adaa6be/vendor/qcom/opensource/video-driver/driver/variant/iris4/inc/hfi_buffer_iris4.h#L1494-L1532)) | upstream candidate | `c087fc3d015efcd5` |
 | `0257` | drm/msm/dsi/phy: program PLL_SYSTEM_MUXES on the first PHY enable | Xu Qianhui | upstream `ad98aa1f1119` | backport | `d88765455c0c0207` |
 | `0258` | wifi: ath12k: refresh the WCN7860 STA channel after a 5 GHz power limit change | Joonhoe Kim | this project | local firmware workaround | `ad1a20511a53e77a` |
+| `0259` | wifi: ath12k: fix lost 5 GHz range by tracking reg ranges per radio | Ahmed Essam | [lore](https://lore.kernel.org/all/20261027015919.277156-1-mrmrmidoessam@gmail.com/) | pending upstream (Reviewed-by: Baochen Qiang, Vasanthakumar Thiagarajan) | `f33e59eb03ff866e` |
 
 [^0019-ours]: Replaces this project's own [0019](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t63/kernel/patches/0019-arm64-dts-qcom-kaanapali-add-the-second-DSI-controll.patch) (up to `kernel-t63`), which added the same two nodes but did not feed the PHY clocks to the display clock controller.
 [^0230-v1]: The first version in `kernel-t70`, [0230](https://github.com/joonhoekim/tb323fu-linux/blob/kernel-t70/kernel/patches/0230-arm64-dts-qcom-kaanapali-give-the-DCC-TPDM-a-fixed-p.patch) by the reporter, gave the TPDM a fixed peripheral ID; upstream review pointed out that the ID was invented, so the node is now marked failed.
