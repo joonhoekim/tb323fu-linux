@@ -4,7 +4,7 @@ A patch series on top of a fixed upstream base. There is no kernel fork: clone t
 
 ## For reviewers
 
-The 201 patches on Linux v7.4 are grouped by subsystem below. [PROVENANCE.md](PROVENANCE.md) lists their origins, authors and upstream status.
+The 202 patches on Linux v7.4 are grouped by subsystem below. [PROVENANCE.md](PROVENANCE.md) lists their origins, authors and upstream status.
 
 | Area | Patches |
 |---|---|
@@ -22,7 +22,7 @@ The 201 patches on Linux v7.4 are grouped by subsystem below. [PROVENANCE.md](PR
 | Storage (UFS, microSD) | 0119 (UFS multiple I/O queues), 0128 (keeps the queue state over suspend), 0152 (keeps the microSD card when its extension registers or cache enable fail), 0215 (pads at 6 mA, as the stock firmware), 0224-0226 (BH201 retimer: the slot at 100 MHz by default, calibrated to 202 MHz with `sd_retimer_o2.calibrate=1`) |
 | Memory bus scaling | 0120-0127 (memlat in CPUCP firmware over the SCMI Qualcomm vendor protocol: DDR, LLCC, DDR_QOS), 0250 (the read-back not polled by default) |
 | Clocks and power domains | 0046, 0072, 0073, 0103 |
-| Wi-Fi, Bluetooth, PCIe | 0024 (WCN7860 support), 0058, 0113 (ath12k RX refill ring), 0209-0210 (a fixed permanent MAC address), 0258 (restore WCN7860 reception after 5 GHz power limit changes), 0030, 0130 (Bluetooth), 0049 (PCIe), 0078 (active-low WCN7860 WAKE) |
+| Wi-Fi, Bluetooth, PCIe | 0024 (WCN7860 support), 0058, 0113 (ath12k RX refill ring), 0209-0210 (a fixed permanent MAC address), 0258 (restore WCN7860 reception after 5 GHz power limit changes), 0259 (keep 5 GHz range when switching to countries without 6 GHz rules such as CN), 0030, 0130 (Bluetooth), 0049 (PCIe), 0078 (active-low WCN7860 WAKE) |
 | Input, haptics, LEDs | 0025-0027, 0053 (NT36536 touch and pen), 0248 (opt-in double tap to wake), 0143, 0145, 0146, 0153 (Tab Pen Plus report formats, pressure range, tilt axes), 0217-0222, 0240-0245 (AW86937 haptics: AUTO_BST/VBAT fix, DT boost voltage and 170 Hz LRA, AW86937 analog init, 170 Hz waveform bank and native one-shot FF, board DT, a stop for a rumble replaced by a delayed click), 0048, 0154 (AW22127 LED ring: color effects, zones, LED current), 0246 (the folio cover Hall switch as a lid switch on GPIO 65) |
 | Virtual machines (Gunyah host) | 0237 (`/dev/gunyah` from the Android common kernel), 0239 (VMs with shared, not lent, memory), 0238 (large ones) |
 | Board device tree, config, boot | 0236 (the Gunyah watchdog in place of the emulated APSS one, which never resets the SoC), 0230 (the DCC TPDM marked failed: reading its ID hangs boot on newer firmware), 0054 (board DTs), 0055 (config fragments), 0148 (no `no_console_suspend`), 0156 (dwc3 glue built in), 0214 (system clock not set from the PMIC RTC), 0011 (defconfig fragment), 0021 (built-in DTB), 0022 (boot progress marks, debug) |
